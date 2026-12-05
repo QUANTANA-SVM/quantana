@@ -33,6 +33,16 @@ quantana/local/three-validators.sh init
 
 Данные и машиночитаемый отчёт `verification.json` сохраняются в `quantana-state/three-validators`. Укажите `QTA_CLUSTER_DIR` перед всеми командами, чтобы выбрать другой каталог. Команда `quantana/local/three-validators.sh stop N` штатно останавливает конкретный узел. В genesis уже пополнены два тестовых Falcon-кошелька.
 
+Для нагрузочного теста соберите TypeScript SDK и запустите обе серии на работающем стенде.
+
+```sh
+npm run build --prefix quantana/ts
+node quantana/ts/bench-cluster.mjs 4096 3
+node quantana/ts/bench-cluster.mjs 12288 1 2000
+```
+
+Аргументы указывают число переводов в прогоне, количество повторов на каждую схему и опциональную скорость подачи в TPS. Скрипт отправляет v1-переводы QTA через RPC первого валидатора и регистрирует финализацию на втором. Он временно останавливает третий узел и возвращает его в сеть. Итоговый JSON и замеры по транзакциям сохраняются в каталогах `load-*` внутри `QTA_CLUSTER_DIR`.
+
 ### Docker
 
 ```sh
