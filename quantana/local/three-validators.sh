@@ -93,7 +93,10 @@ fi
 gossip=$((18200 + 100 * node))
 rpc=$((28897 + 2 * node))
 set --
-if [[ $node != 1 ]]; then
+if [[ $node == 1 ]]; then
+    # Keep one full 12,288-transaction load run eligible for retries while finality lags.
+    set -- --rpc-send-transaction-retry-pool-max-size "${QTA_RPC_RETRY_POOL_SIZE:-16384}"
+else
     set -- --entrypoint 127.0.0.1:18300
 fi
 export RUST_LOG=${RUST_LOG:-warn,solana_ledger::blockstore_processor=info,solana_metrics::metrics=info}

@@ -24,6 +24,7 @@ const [sender, observer, third] = nodes;
 const batchSize = Number(process.argv[2] ?? 4096);
 const repetitions = Number(process.argv[3] ?? 3);
 const targetTps = Number(process.argv[4] ?? 0);
+const selection = process.argv[5] ?? 'all';
 const payerCount = 64;
 const concurrency = 64;
 const pollMs = 125;
@@ -36,6 +37,8 @@ const finalized = { commitment: 'finalized' };
 assert.ok(Number.isInteger(batchSize) && batchSize >= 64 && batchSize <= 16384);
 assert.ok(Number.isInteger(repetitions) && repetitions >= 1 && repetitions <= 6);
 assert.ok(Number.isInteger(targetTps) && (targetTps === 0 || targetTps >= 100 && targetTps <= 5000));
+assert.ok(['all', 'offline', 'offline-falcon'].includes(selection),
+    'Expected all, offline, or offline-falcon');
 const genesis = (await readFile(join(state, 'genesis.hash'), 'utf8')).trim();
 const identities = await Promise.all(nodes.map((_, index) =>
     readFile(join(state, `node-${index + 1}/identity.pubkey`), 'utf8').then(value => value.trim()),
@@ -229,7 +232,9 @@ function latencySummary(values) {
 
 async function runTrial(topology, scheme, repetition, ordinal) {
     const { records, lastValidBlockHeight, simulationUnits } = await prepareTrial(scheme, ordinal);
+    const startedAt = new Date().toISOString();
     const start = performance.now();
+    console.log(`Starting ${scheme} on ${topology} validators at ${startedAt}`);
     let next = 0;
     let sentAllMs;
     const sends = Promise.all(Array.from({ length: concurrency }, async () => {
@@ -273,7 +278,7 @@ async function runTrial(topology, scheme, repetition, ordinal) {
     const slots = completed.map(record => record.slot);
     const finalizationLatencyMs = latencySummary(completed.map(record => record.finalMs - record.sentMs));
     const result = {
-        topology, scheme, repetition, profile, targetTps, attempted: batchSize,
+        topology, scheme, repetition, profile, targetTps, startedAt, attempted: batchSize,
         accepted: records.filter(record => record.accepted).length,
         finalized: completed.length,
         executionErrors: records.filter(record => record.statusError).length,
@@ -302,15 +307,16 @@ function startThird() {
     }
 }
 
-const report = { genesis, ports: [28899, 28901, 28903], batchSize, repetitions, profile, targetTps,
+const report = { genesis, ports: [28899, 28901, 28903], batchSize, repetitions, profile, targetTps, selection,
     payerCount, concurrency, pollMs, retryLimit, computeUnitLimit, dataSizeLimit, trials: [] };
 const persist = () => writeFile(join(directory, 'summary.json'), JSON.stringify(report, null, 2) + '\n');
 let shutdownRequested = false;
 try {
     await checkGenesis(nodes);
     await readyAll();
+    await waitFor('the submitting RPC to become healthy', async () => await sender.request('getHealth') === 'ok');
     await fundAccounts();
-    for (const topology of [3, 2]) {
+    for (const topology of selection === 'all' ? [3, 2] : [2]) {
         if (topology === 2) {
             const before = await observer.request('getSlot', [finalized]);
             execFileSync(control, ['stop', '3'], { env, timeout: 30_000 });
@@ -323,8 +329,9 @@ try {
             console.log('Validator 3 is offline; the remaining quorum continues finalizing');
         }
         for (let repetition = 1; repetition <= repetitions; repetition++) {
-            const schemes = repetition % 2 === (topology === 3 ? 1 : 0)
-                ? ['falcon', 'ed25519'] : ['ed25519', 'falcon'];
+            const schemes = selection === 'offline-falcon' ? ['falcon'] :
+                repetition % 2 === (topology === 3 ? 1 : 0)
+                    ? ['falcon', 'ed25519'] : ['ed25519', 'falcon'];
             const ordinal = (3 - topology) * repetitions + repetition - 1;
             for (const scheme of schemes) {
                 if (topology === 2) assert.ok(await offline(), 'Validator 3 returned during the outage test');
