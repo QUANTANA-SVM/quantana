@@ -5,20 +5,31 @@
   "type": "module",
   "types": "./dist/sdk.d.ts",
   "exports": "./dist/sdk.js",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test test/*.test.mjs",
-    "demo": "npm run build && node demo.mjs"
+    "demo": "npm run build && node demo.mjs",
+    "web:build": "npm run build && node web/build.mjs",
+    "web:start": "node web/server.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/manrope": "5.3.0",
+    "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1",
-    "@solana/kit": "8.6.0"
-  },
-  "devDependencies": {
+    "@solana/kit": "8.6.0",
     "@solana/spl-token": "0.4.14",
     "@solana/web3.js": "1.98.4",
+    "buffer": "6.0.3",
+    "lucide-react": "1.88.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
     "@types/node": "24.10.1",
+    "esbuild": "0.28.2",
     "typescript": "5.9.3"
   }
 }

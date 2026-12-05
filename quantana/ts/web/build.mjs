@@ -1,0 +1,13 @@
+import { build } from 'esbuild';
+import { copyFile, mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+
+const here = path => fileURLToPath(new URL(path, import.meta.url));
+await mkdir(here('../dist/web/'), { recursive: true });
+await build({
+    entryPoints: { app: here('./app.jsx') }, bundle: true, platform: 'browser', format: 'esm', target: ['es2022'],
+    minify: true, outdir: here('../dist/web/'), assetNames: 'assets/[name]-[hash]',
+    inject: [here('./buffer.mjs')], define: { 'process.env.NODE_ENV': '"production"', global: 'globalThis' },
+    loader: { '.woff2': 'file', '.woff': 'file' },
+});
+await copyFile(here('./index.html'), here('../dist/web/index.html'));

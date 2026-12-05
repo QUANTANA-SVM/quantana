@@ -115,6 +115,10 @@ QTA_AMM_WALLET="$PWD/quantana-state/assets/amm-admin.json" npm run demo --prefix
 
 [Инструкция для локального launchpad](LAUNCHPAD.md) описывает выпуск токена, торговлю по bonding curve, миграцию в Raydium CP‑Swap, свопы за wrapped QTA и возврат в нативную монету. Пользовательские транзакции CLI подписываются Falcon‑512.
 
+## Веб-интерфейс
+
+[Веб-терминал Quantana](WEB.md) управляет рынками launchpad и включает браузерный Falcon-кошелёк с паролем и зашифрованной копией.
+
 ## Двусторонний тестовый мост
 
 [Мост Solana ↔ Quantana](BRIDGE.md) блокирует тестовый SPL-токен и выплачивает нативные QTA из резерва, а при возврате QTA разблокирует SPL. Сторона Quantana использует Falcon‑512.

@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { Buffer } from 'buffer';
+import { sha256, sha512 } from '@noble/hashes/sha2.js';
 import { falcon512padded } from '@noble/post-quantum/falcon.js';
 import {
     type Address,
@@ -28,7 +29,7 @@ const RECORD_BYTES = 1 + PUBLIC_KEY_BYTES + PROOF_BYTES;
 const MAX_WIRE_BYTES = 4096;
 
 export const AUTHORIZATION_PROGRAM = getAddressDecoder().decode(
-    createHash('sha256').update('quantana:falcon512:authorization-program:v1').digest(),
+    sha256(Buffer.from('quantana:falcon512:authorization-program:v1')),
 );
 
 type Keys = ReturnType<typeof falcon512padded.keygen>;
@@ -42,7 +43,7 @@ export type ClassicalSigner = {
 export function addressFromFalconKey(publicKey: Uint8Array): Address | null {
     if (publicKey.length !== PUBLIC_KEY_BYTES) throw new Error('Invalid Falcon public key length');
     const address = getAddressDecoder().decode(
-        createHash('sha256').update(ADDRESS_DOMAIN).update(publicKey).digest(),
+        sha256.create().update(Buffer.from(ADDRESS_DOMAIN)).update(publicKey).digest(),
     );
     return isOffCurveAddress(address) ? address : null;
 }
@@ -162,7 +163,7 @@ export async function signTransaction(params: {
         throw new Error('Unexpected v1 proof position');
     }
     messageBytes.set(marker, markerStart);
-    const digest = createHash('sha256').update(SIGNING_DOMAIN).update(messageBytes).digest();
+    const digest = sha256.create().update(Buffer.from(SIGNING_DOMAIN)).update(messageBytes).digest();
     const signatures = new Array<Uint8Array>(signers.length);
     for (const [position, { index, wallet }] of indexedWallets.entries()) {
         const start = MAGIC.length + RECORD_BYTES * position;
@@ -170,7 +171,7 @@ export async function signTransaction(params: {
         if (proof.length !== PROOF_BYTES) throw new Error('Invalid padded Falcon proof length');
         marker.set(proof, start + 1 + PUBLIC_KEY_BYTES);
         const record = marker.subarray(start, start + RECORD_BYTES);
-        signatures[index] = createHash('sha512').update(COMMITMENT_DOMAIN).update(digest).update(record).digest();
+        signatures[index] = sha512.create().update(Buffer.from(COMMITMENT_DOMAIN)).update(digest).update(record).digest();
     }
     messageBytes.set(marker, markerStart);
     for (const signer of classicalSigners) {
