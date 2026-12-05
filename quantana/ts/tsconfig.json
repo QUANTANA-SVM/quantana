@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "declaration": true,
+    "module": "NodeNext",
+    "strict": true,
+    "target": "ES2022",
+    "noEmitOnError": true,
+    "outDir": "dist",
+    "skipLibCheck": true
+  },
+  "include": ["sdk.ts"]
+}

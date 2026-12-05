@@ -905,6 +905,53 @@ mod tests {
     }
 
     #[test]
+    fn test_replay_checks_falcon_witnesses() {
+        let wallet = quantana_sdk::Wallet::generate();
+        let zero = Hash::default();
+        let instruction = solana_system_interface::instruction::transfer(
+            &wallet.address(),
+            &solana_pubkey::Pubkey::new_unique(),
+            1,
+        );
+        let transaction = quantana_sdk::sign_transaction(
+            wallet.address(),
+            &[instruction],
+            zero,
+            quantana_sdk::default_transaction_config(),
+            &[&wallet],
+            &[],
+        )
+        .unwrap();
+        let mut invalid = transaction.clone();
+        let solana_message::VersionedMessage::V1(message) = &mut invalid.message else {
+            unreachable!();
+        };
+        *message.instructions.last_mut().unwrap().data.last_mut().unwrap() ^= 1;
+        let thread_pool = ThreadPoolBuilder::new().build().unwrap();
+        for (transaction, expected) in [(transaction, true), (invalid, false)] {
+            let entries = vec![entry_view_from_entry(next_versioned_entry(
+                &zero,
+                1,
+                vec![transaction],
+            ))];
+            let result = validate_and_hash_transactions(entries, 1, &thread_pool, |view| {
+                let sanitized = view
+                    .sanitize(&sanitize_config())
+                    .map_err(|_| TransactionError::SanitizeFailure)?;
+                let tx = RuntimeTransaction::<SanitizedTransactionView<Bytes>>::try_new(
+                    sanitized,
+                    MessageHash::Compute,
+                    None,
+                )?;
+                ReplayTransaction::try_new(tx, None, &ReservedAccountKeys::empty_key_set())
+            })
+            .expect("the transaction is structurally valid");
+            assert_eq!(result.unverified_signatures.verify().is_ok(), expected);
+            assert_eq!(result.unverified_signatures.verify_signatures(0), expected);
+        }
+    }
+
+    #[test]
     fn test_transaction_reorder_attack() {
         let zero = Hash::default();
 

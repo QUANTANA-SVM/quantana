@@ -11,9 +11,11 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 quantana-auth = { workspace = true }
 quantana-sdk = { path = "../sdk" }
+serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 solana-commitment-config = { workspace = true }
 solana-hash = { workspace = true }
+solana-instruction = { workspace = true }
 solana-pubkey = { workspace = true }
 solana-rpc-client = { workspace = true }
 solana-rpc-client-api = { workspace = true }

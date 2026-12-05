@@ -32,8 +32,6 @@ crossbeam-channel = { workspace = true }
 log = { workspace = true }
 num_cpus = { workspace = true }
 rayon = { workspace = true }
-smallvec = { workspace = true }
-solana-address = { workspace = true }
 solana-bls-signatures = { workspace = true }
 solana-clock = { workspace = true }
 solana-cost-model = { workspace = true }
@@ -56,6 +54,7 @@ agave-reserved-account-keys = { path = "../reserved-account-keys", features = ["
 assert_matches = { workspace = true }
 criterion = { workspace = true }
 proptest = { workspace = true }
+quantana-sdk = { path = "../quantana/sdk" }
 rand = { workspace = true }
 solana-entry = { path = ".", features = ["agave-unstable-api", "dev-context-only-utils"] }
 solana-keypair = { workspace = true }
@@ -64,6 +63,7 @@ solana-perf = { path = "../perf", features = ["agave-unstable-api", "dev-context
 solana-pubkey = { workspace = true }
 solana-signature = { workspace = true }
 solana-signer = { workspace = true }
+solana-system-interface = { workspace = true }
 solana-system-transaction = { workspace = true }
 solana-transaction = { workspace = true, features = ["verify"] }
 test-case = { workspace = true }

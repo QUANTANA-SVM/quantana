@@ -1,0 +1,19 @@
+services:
+  quantana:
+    build:
+      context: ../..
+      dockerfile: quantana/local/Dockerfile
+    ports:
+      - "127.0.0.1:${QTA_DOCKER_RPC_PORT:-8899}:8899"
+      - "127.0.0.1:${QTA_DOCKER_WS_PORT:-8900}:8900"
+    volumes:
+      - ledger:/state
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8899/health"]
+      start_period: 30s
+      interval: 3s
+      timeout: 2s
+      retries: 8
+
+volumes:
+  ledger:

@@ -1,0 +1,24 @@
+{
+  "name": "@quantana/sdk",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "types": "./dist/sdk.d.ts",
+  "exports": "./dist/sdk.js",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "demo": "npm run build && node demo.mjs"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1",
+    "@solana/kit": "8.6.0"
+  },
+  "devDependencies": {
+    "@solana/spl-token": "0.4.14",
+    "@solana/web3.js": "1.98.4",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

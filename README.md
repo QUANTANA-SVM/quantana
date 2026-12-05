@@ -10,6 +10,10 @@
 [![Release status](https://github.com/anza-xyz/agave/actions/workflows/release.yml/badge.svg)](https://github.com/anza-xyz/agave/actions/workflows/release.yml)
 [![codecov](https://codecov.io/gh/anza-xyz/agave/branch/master/graph/badge.svg)](https://codecov.io/gh/anza-xyz/agave)
 
+# Quantana
+
+This Agave 4.4.2 fork runs a local SVM network with Falcon-512 user wallets. See the [Quantana guide](quantana/README.md) for setup, SDKs and demos.
+
 # Building
 
 ## **1. Install rustc, cargo and rustfmt.**

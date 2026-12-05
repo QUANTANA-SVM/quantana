@@ -2,8 +2,10 @@ use agave_transaction_view::transaction_view::UnsanitizedTransactionView;
 use anyhow::{Context, Result, ensure};
 use clap::{App, AppSettings, Arg, ArgMatches, SubCommand};
 use quantana_sdk::{Wallet, default_transaction_config, serialize_transaction, sign_transaction};
+use serde::Deserialize;
 use solana_commitment_config::CommitmentConfig;
 use solana_hash::Hash;
+use solana_instruction::{AccountMeta, Instruction};
 use solana_pubkey::Pubkey;
 use solana_rpc_client::rpc_client::RpcClient;
 use solana_rpc_client_api::config::RpcSimulateTransactionConfig;
@@ -56,6 +58,17 @@ fn app() -> App<'static, 'static> {
                 .arg(Arg::with_name("atoms").required(true)),
         )
         .subcommand(
+            SubCommand::with_name("send")
+                .about("Sign and send a JSON array of Solana instructions")
+                .arg(Arg::with_name("file").required(true))
+                .arg(Arg::with_name("instructions").required(true))
+                .arg(
+                    Arg::with_name("cosigner")
+                        .long("cosigner")
+                        .takes_value(true),
+                ),
+        )
+        .subcommand(
             SubCommand::with_name("bench")
                 .about("Measure local Falcon authorization verification")
                 .arg(Arg::with_name("count").default_value("10000")),
@@ -64,6 +77,45 @@ fn app() -> App<'static, 'static> {
 
 fn load_wallet(path: &str) -> Result<Wallet> {
     Wallet::import(serde_json::from_reader(File::open(path)?)?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InstructionInput {
+    program_id: String,
+    accounts: Vec<AccountInput>,
+    data: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AccountInput {
+    address: String,
+    signer: bool,
+    writable: bool,
+}
+
+impl TryFrom<InstructionInput> for Instruction {
+    type Error = anyhow::Error;
+
+    fn try_from(input: InstructionInput) -> Result<Self> {
+        let accounts = input
+            .accounts
+            .into_iter()
+            .map(|account| {
+                Ok(AccountMeta {
+                    pubkey: account.address.parse()?,
+                    is_signer: account.signer,
+                    is_writable: account.writable,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self {
+            program_id: input.program_id.parse()?,
+            accounts,
+            data: input.data,
+        })
+    }
 }
 
 fn value<'a>(args: &'a ArgMatches<'_>, name: &str) -> &'a str {
@@ -117,32 +169,55 @@ fn main() -> Result<()> {
                 &value(args, "recipient").parse()?,
                 value(args, "atoms").parse()?,
             );
-            let tx = sign_transaction(
-                wallet.address(),
-                &[instruction],
-                rpc.get_latest_blockhash()?,
-                default_transaction_config(),
-                &[&wallet],
-                &[],
-            )?;
-            let simulation = rpc.simulate_transaction_with_config(
-                &tx,
-                RpcSimulateTransactionConfig {
-                    sig_verify: true,
-                    commitment: Some(CommitmentConfig::confirmed()),
-                    ..RpcSimulateTransactionConfig::default()
-                },
-            )?;
-            ensure!(
-                simulation.value.err.is_none(),
-                "simulation failed: {:?}",
-                simulation.value
-            );
-            println!("{}", rpc.send_and_confirm_transaction(&tx)?);
+            send(&rpc, &wallet, &[instruction], None)?;
+        }
+        ("send", Some(args)) => {
+            let payer = load_wallet(value(args, "file"))?;
+            let cosigner = args.value_of("cosigner").map(load_wallet).transpose()?;
+            let input: Vec<InstructionInput> =
+                serde_json::from_reader(File::open(value(args, "instructions"))?)?;
+            let instructions = input
+                .into_iter()
+                .map(Instruction::try_from)
+                .collect::<Result<Vec<_>>>()?;
+            send(&rpc, &payer, &instructions, cosigner.as_ref())?;
         }
         ("bench", Some(args)) => benchmark(value(args, "count").parse()?)?,
         _ => unreachable!("a subcommand is required"),
     }
+    Ok(())
+}
+
+fn send(
+    rpc: &RpcClient,
+    payer: &Wallet,
+    instructions: &[Instruction],
+    cosigner: Option<&Wallet>,
+) -> Result<()> {
+    let mut wallets = vec![payer];
+    wallets.extend(cosigner);
+    let tx = sign_transaction(
+        payer.address(),
+        instructions,
+        rpc.get_latest_blockhash()?,
+        default_transaction_config(),
+        &wallets,
+        &[],
+    )?;
+    let simulation = rpc.simulate_transaction_with_config(
+        &tx,
+        RpcSimulateTransactionConfig {
+            sig_verify: true,
+            commitment: Some(CommitmentConfig::confirmed()),
+            ..RpcSimulateTransactionConfig::default()
+        },
+    )?;
+    ensure!(
+        simulation.value.err.is_none(),
+        "simulation failed: {:?}",
+        simulation.value
+    );
+    println!("{}", rpc.send_and_confirm_transaction(&tx)?);
     Ok(())
 }
 
