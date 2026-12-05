@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowDownToLine, ArrowDownUp, ArrowRight, ArrowUpRight, Check, CircleHelp,
-    Copy, Crosshair, LockKeyhole, ShieldCheck, Wallet as WalletIcon, X } from 'lucide-react';
+    Copy, Crosshair, ImagePlus, LockKeyhole, ShieldCheck, Wallet as WalletIcon, X } from 'lucide-react';
 import { PublicKey, SystemProgram } from '@solana/web3.js';
 import { CAP, QTA, connectLaunchpad, reserveAt } from '../launchpad-client.mjs';
 import { authorize, faucetScope, labelScope } from './proofs.mjs';
 import { Board, identity, stage, TokenMark } from './board.jsx';
+import { DESCRIPTION_LIMIT } from './coin-media.mjs';
+import { prepareCoinImage } from './image-upload.mjs';
 import { downloadVault, makeVault, restoreVault, storedVault, unlockVault } from './vault.mjs';
 import '@fontsource-variable/manrope';
 import './app.css';
@@ -158,6 +160,59 @@ function AccountDialog({ wallet, config, balances, onWallet, close, perform, ref
     </Modal>;
 }
 
+function LaunchCoinDialog({ close, submit, busy, pending, warning }) {
+    const [image, setImage] = useState(null);
+    const [preparing, setPreparing] = useState(false);
+    const [error, setError] = useState('');
+    const selection = useRef(0);
+    const fileInput = useRef(null);
+
+    async function selectImage(file) {
+        if (!file) return;
+        const ticket = ++selection.current;
+        setImage(null); setPreparing(true); setError('');
+        try {
+            const prepared = await prepareCoinImage(file);
+            if (ticket === selection.current) setImage(prepared);
+        } catch (err) {
+            if (ticket === selection.current) setError(prettyError(err));
+        } finally {
+            if (ticket === selection.current) setPreparing(false);
+        }
+    }
+
+    function removeImage() {
+        selection.current += 1;
+        fileInput.current.value = '';
+        setImage(null); setPreparing(false); setError('');
+    }
+
+    return <Modal title="Launch a coin" close={close}>
+        <form className="modal-form launch-form" onSubmit={event => { if (preparing || error) event.preventDefault(); else submit(event, image); }}>
+            <div className="name-fields">
+                <label>Coin name<input name="name" placeholder="Atlas" minLength={2} maxLength={28} required/></label>
+                <label>Ticker<input name="symbol" placeholder="ATLAS" minLength={2} maxLength={8} required/></label>
+            </div>
+            <label>Description <textarea name="description" placeholder="Tell people what your coin is about" maxLength={DESCRIPTION_LIMIT} rows={3}/></label>
+            <div className="coin-upload">
+                <label className="upload-zone" onDragOver={event => event.preventDefault()} onDrop={event => {
+                    event.preventDefault();
+                    if (!busy) { fileInput.current.value = ''; selectImage(event.dataTransfer.files[0]); }
+                }}>
+                    {image ? <img src={image.preview} alt="Coin image preview"/> : <ImagePlus size={24} aria-hidden="true"/>}
+                    <span><b>{preparing ? 'Preparing image…' : image ? 'Change image' : 'Upload coin image'}</b><small>PNG, JPEG or WebP · up to 5 MB</small></span>
+                    <input ref={fileInput} name="image" type="file" aria-label="Upload coin image" accept="image/png,image/jpeg,image/webp" disabled={busy}
+                        onChange={event => selectImage(event.target.files[0])}/>
+                </label>
+                {(image || error) && <button className="text-button" type="button" onClick={removeImage} disabled={busy}>Remove image</button>}
+            </div>
+            {!pending && <dl className="review-rows"><div><dt>Total supply</dt><dd>1,500 tokens</dd></div><div><dt>On curve</dt><dd>1,000 tokens</dd></div><div><dt>Launchpad fee</dt><dd>1 QTA</dd></div></dl>}
+            {(warning || error) && <p className="error" role="alert">{warning || error}</p>}
+            <button type="submit" className="primary" disabled={busy || preparing || Boolean(error)}>{busy ? 'Submitting…' : pending ? 'Publish coin details' : 'Sign and launch'} <ArrowRight size={17}/></button>
+        </form>
+    </Modal>;
+}
+
 function quoteFor(market, pool, side, input) {
     if (!market || !input || BigInt(market.sold) === CAP && !market.pool) return null;
     try {
@@ -196,6 +251,7 @@ function App() {
     const [side, setSide] = useState('buy');
     const [input, setInput] = useState('');
     const [modal, setModal] = useState(null);
+    const [pendingLaunch, setPendingLaunch] = useState(null);
     const [review, setReview] = useState(null);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState(null);
@@ -235,7 +291,7 @@ function App() {
 
     useEffect(() => {
         if (!app) return;
-        const update = () => refresh().then(() => setWarning('')).catch(err => { setWarning(prettyError(err)); setConnected(false); });
+        const update = () => refresh().catch(err => { setWarning(prettyError(err)); setConnected(false); });
         update();
         const timer = setInterval(update, 8000);
         return () => clearInterval(timer);
@@ -298,29 +354,35 @@ function App() {
         finally { setBusy(false); }
     }
 
-    async function createMarket(event) {
+    async function createMarket(event, image) {
         event.preventDefault();
         if (!requireWallet() || busy) return;
         const values = new FormData(event.currentTarget);
         const name = String(values.get('name')).trim();
         const symbol = String(values.get('symbol')).trim().toUpperCase();
-        if (!/^[a-zA-Z0-9 ._-]{2,28}$/u.test(name) || !/^[A-Z0-9]{2,8}$/.test(symbol)) {
+        const description = String(values.get('description')).trim().replace(/\r\n/g, '\n');
+        if (!/^[a-zA-Z0-9 ._-]{2,28}$/.test(name) || !/^[A-Z0-9]{2,8}$/.test(symbol)) {
             setWarning('Check the name and ticker.'); return;
         }
         setBusy(true); setWarning('');
+        let address = pendingLaunch?.address;
         try {
-            const { curve, instruction } = app.launchIx(key(wallet.address), crypto.getRandomValues(new BigUint64Array(1))[0]);
-            const signature = await app.send(wallet, [instruction]);
-            const address = curve.toBase58();
-            setActive(address); setInput(''); setModal(null);
-            history.pushState(null, '', `/?market=${address}`);
-            window.scrollTo(0, 0);
-            done(signature, 'Coin launched');
-            try { await api('/api/labels', { curve: address, name, symbol, ...authorize(wallet, labelScope(config.genesis, address, name, symbol)) }); }
-            catch (err) { setWarning(`Coin launched. ${prettyError(err)}`); }
+            if (!address) {
+                const { curve, instruction } = app.launchIx(key(wallet.address), crypto.getRandomValues(new BigUint64Array(1))[0]);
+                const signature = await app.send(wallet, [instruction]);
+                address = curve.toBase58();
+                setPendingLaunch({ address, signature });
+                done(signature, 'Coin launched');
+            }
+            const upload = image && { hash: image.hash, type: image.type, data: image.data };
+            const fields = labelScope(config.genesis, address, name, symbol, description, upload?.hash ?? '');
+            await api('/api/labels', { curve: address, name, symbol, description, image: upload, ...authorize(wallet, fields) });
+            setPendingLaunch(null); setInput(''); setModal(null);
+            setMarket({ curve: address });
             await refresh(app, wallet, { curve: address });
-        } catch (err) { setWarning(prettyError(err)); }
-        finally { setBusy(false); }
+        } catch (err) {
+            setWarning(address ? `Coin launched. ${prettyError(err)}` : prettyError(err));
+        } finally { setBusy(false); }
     }
 
     function transfer(event) {
@@ -344,13 +406,14 @@ function App() {
         </div></header>
         <main className="wrap">
             {warning && !modal && <div className="alert-bar" role="alert">{warning}<button className="icon-btn" aria-label="Dismiss message" onClick={() => setWarning('')}><X size={16}/></button></div>}
-            {!active ? <Board coins={markets} open={setMarket} ready={ready} create={() => { if (!busy && requireWallet()) setModal('launch'); }}/>
+            {!active ? <Board coins={markets} open={setMarket} ready={ready} create={() => { if (!busy && requireWallet()) { setWarning(''); setModal('launch'); } }}/>
               : <>
             <div className="coin-breadcrumb"><a href="/" onClick={showBoard}>← Back to board</a>{market && <span>{label.symbol} / QTA</span>}</div>
             <div className="desk">
                 <section className="panel market-panel" aria-label="Selected coin">
                     {market ? <>
                         <div className="market-head"><div className="market-identity"><TokenMark market={market} size="large"/><div><h2>{label.name} <span>{label.symbol}</span></h2><span className="muted mono market-address" title={market.mint}>{short(market.mint)} <button className="icon-btn" aria-label="Copy mint address" onClick={() => navigator.clipboard.writeText(market.mint)}><Copy size={13}/></button></span></div></div><span className={`stage ${market.pool ? 'graduated' : ''}`}><i/>{stage(market)}</span></div>
+                        {label.description && <p className="coin-description">{label.description}</p>}
                         <div className="chart-caption"><span>Bonding curve</span><span className="mono">QTA / token</span></div>
                         <Curve sold={sold}/>
                         <div className="market-metrics"><div><span>Sold on curve</span><strong>{format(sold, TOK)} <small>/ 1,000</small></strong></div><div><span>Raised</span><strong>{format(BigInt(market.raisedAtoms))} <small>QTA</small></strong></div><div><span>{market.pool ? 'Pool reserve' : 'Until Raydium'}</span><strong>{market.pool ? pool ? format(pool.quote) : '—' : format(10n * QTA - BigInt(market.raisedAtoms))} <small>QTA</small></strong></div></div>
@@ -379,10 +442,12 @@ function App() {
             <footer><span><CircleHelp size={15}/> Testnet · QTA has no market value</span><span className="mono">{config ? `Genesis ${short(config.genesis)}` : 'Quantana'}</span></footer>
         </main>
         {modal === 'wallet' && config && <AccountDialog wallet={wallet} config={config} balances={balances} onWallet={setWallet} close={() => setModal(null)} perform={done} refresh={refresh}/>}
-        {modal === 'launch' && <Modal title="Launch a coin" close={() => { if (!busy) { setModal(null); setWarning(''); } }}><form className="modal-form" onSubmit={createMarket}>
-            <label>Coin name<input name="name" placeholder="Atlas" minLength={2} maxLength={28} required/></label><label>Ticker<input name="symbol" placeholder="ATLAS" minLength={2} maxLength={8} required/></label>
-            <dl className="review-rows"><div><dt>Total supply</dt><dd>1,500 tokens</dd></div><div><dt>On curve</dt><dd>1,000 tokens</dd></div><div><dt>Launchpad fee</dt><dd>1 QTA</dd></div></dl>
-            {warning && <p className="error" role="alert">{warning}</p>}<button type="submit" className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Sign and launch'} <ArrowRight size={17}/></button></form></Modal>}
+        {modal === 'launch' && <LaunchCoinDialog busy={busy} pending={pendingLaunch} warning={warning} submit={createMarket} close={() => {
+            if (!busy) {
+                if (pendingLaunch) setMarket({ curve: pendingLaunch.address });
+                setPendingLaunch(null); setModal(null); setWarning('');
+            }
+        }}/>}
         {modal === 'send' && <Modal title="Send QTA" close={() => { setModal(null); setWarning(''); }}><form className="modal-form" onSubmit={transfer}><label>Recipient address<input name="recipient" required autoComplete="off" placeholder="Quantana address"/></label><label>Amount QTA<input name="amount" inputMode="decimal" required placeholder="0.00"/></label>{warning && <p className="error" role="alert">{warning}</p>}<button className="primary" type="submit">Review transfer <ArrowRight size={17}/></button></form></Modal>}
         {review && <Modal title={review.title} close={() => { if (!busy) setReview(null); }}><div className="modal-form"><dl className="review-rows">{review.rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl><p className="muted small">Network fees apply. New accounts may also require a rent deposit.</p>{review.error && <p className="error" role="alert">{review.error}</p>}<button className="primary" disabled={busy} onClick={submitReview}>{busy ? 'Confirming…' : 'Sign with Falcon‑512'} <ArrowRight size={17}/></button></div></Modal>}
         {message && <aside className="toast" role="status"><Check size={18}/><div><b>{message.title}</b><button title={message.signature} className="text-button" onClick={() => navigator.clipboard.writeText(message.signature)}>{short(message.signature)} <Copy size={12}/></button></div><button className="icon-btn" aria-label="Dismiss notification" onClick={() => setMessage(null)}><X size={16}/></button></aside>}

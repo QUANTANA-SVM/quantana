@@ -17,12 +17,12 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 310px; }
-button, input { font: inherit; }
+button, input, textarea { font: inherit; }
 button, a, input { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; color: inherit; }
 button:disabled { cursor: default; opacity: .48; }
 a { color: inherit; text-decoration: none; }
-button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
 button, input, dialog { border: 0; }
 button { background: transparent; }
 h1, h2, p { margin: 0; }
@@ -66,6 +66,8 @@ nav > .nav-active { border-color: var(--signal); color: var(--ink); }
 .token-mark.large { width: 48px; height: 48px; font-size: 14px; border-radius: 9px; }
 .token-mark::before { content: ''; position: absolute; width: 72%; height: 140%; transform: rotate(38deg); left: -12%; top: -19%; border-left: 1px solid var(--chip-light); border-right: 1px solid var(--chip); background: repeating-linear-gradient(90deg, transparent 0 5px, #ffffff17 5px 6px); }
 .token-mark > span { z-index: 1; }
+.token-mark.has-art > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.token-mark.has-art::before, .token-mark.has-art::after { display: none; }
 .tone-1 { --chip: #6b81b1; --chip-light: #a7bfff; background: #242d42; }
 .tone-2 { --chip: #a47d4a; --chip-light: #f8b86d; background: #3b2d1f; }
 .tone-3 { --chip: #5e948f; --chip-light: #96e5d7; background: #223837; }
@@ -188,17 +190,17 @@ dialog::backdrop { background: #08090bdc; }
 }
 
 .coin-board { max-width: 1080px; margin: auto; }
-.board-intro { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; padding: 45px 0 24px; }
-.board-intro h1 { font-size: clamp(40px, 6vw, 66px); line-height: 1; letter-spacing: -.075em; font-weight: 850; }
-.board-intro p { margin-top: 10px; font-size: 14px; color: var(--muted); }
-.board-intro .primary { color: #0c2e1f; font: 800 13px var(--mono); min-width: 158px; }
-.curve-leader { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 25px; padding: 18px; align-items: center; border: 1px solid #47705e; border-radius: 12px; background: radial-gradient(ellipse at 2% 20%, #263b32 0, transparent 56%), #1a2526; }
+.board-intro { display: flex; justify-content: center; padding: 25px 0 16px; }
+.board-intro .primary { color: #0c2e1f; font: 800 13px var(--mono); min-width: 168px; }
+.king-section { max-width: 738px; margin: auto; }
+.king-section > h1 { display: flex; align-items: center; justify-content: center; gap: 9px; margin: 0 0 12px; font-size: clamp(23px, 4vw, 30px); }
+.king-section > h1 svg { color: #f3cb73; }
+.curve-leader { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 25px; padding: 13px; align-items: center; border: 1px solid #537664; border-radius: 10px; background: radial-gradient(ellipse at 5% 0%, #314438 0, transparent 73%), #1b2628; }
 .curve-leader:hover, .coin-card:hover { border-color: var(--signal); }
-.token-mark.poster { width: 124px; height: 110px; border-radius: 9px; font-size: 36px; }
+.token-mark.poster { width: 138px; height: 138px; border-radius: 9px; font-size: 36px; }
 .token-mark.poster::after { content: ''; position: absolute; width: 73%; height: 78%; border: 1px solid var(--chip-light); opacity: .46; transform: rotate(38deg); right: -24%; bottom: -28%; }
 .leader-copy { min-width: 0; }
-.board-tag { color: var(--signal); text-transform: uppercase; letter-spacing: .075em; font: 700 11px var(--mono); }
-.leader-copy h2 { font-size: clamp(26px,4vw,36px); font-weight: 800; line-height: 1.05; margin: 8px 0 14px; overflow-wrap: anywhere; }
+.leader-copy h2 { font-size: clamp(26px,4vw,36px); font-weight: 800; line-height: 1.05; margin: 0 0 6px; overflow-wrap: anywhere; }
 .leader-copy h2 small { margin-left: 5px; font: 600 12px var(--mono); color: var(--muted); letter-spacing: 0; }
 .leader-action { display: flex; align-items: flex-end; align-self: stretch; justify-content: flex-end; gap: 18px; text-align: right; }
 .leader-action > div { display: grid; gap: 5px; white-space: nowrap; }
@@ -208,8 +210,9 @@ dialog::backdrop { background: #08090bdc; }
 .board-progress > div { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; color: var(--muted); font-size: 11px; }
 .board-progress strong { font: 650 11px var(--mono); color: var(--ink); }
 .board-progress .progress-track { width: 100%; margin: 6px 0 0; height: 4px; }
-.leader-copy .board-progress { max-width: 440px; }
-.board-list { margin-top: 32px; }
+.leader-copy .board-progress { max-width: 440px; margin-top: 10px; }
+.board-list { margin-top: 25px; }
+.board-list > h2 { font-size: 22px; margin-bottom: 8px; }
 .board-controls, .board-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .board-controls { border-bottom: 1px solid var(--stroke); padding-bottom: 11px; margin-bottom: 14px; }
 .board-controls .filters button { font-size: 13px; white-space: nowrap; min-height: 36px; }
@@ -219,11 +222,13 @@ dialog::backdrop { background: #08090bdc; }
 .board-sort select { font: 650 12px 'Manrope Variable', sans-serif; background: #1b1e29; color: var(--ink); border: 0; min-height: 20px; }
 .coin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .coin-card { min-width: 0; background: var(--panel); border: 1px solid var(--stroke); border-radius: 9px; padding: 14px; }
-.coin-card-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 11px; align-items: center; }
-.token-mark.board-mark { width: 51px; height: 51px; font-size: 15px; }
+.coin-card-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 11px; align-items: start; }
+.token-mark.board-mark { width: 85px; height: 85px; font-size: 15px; }
 .coin-card-head h3 { margin: 0 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 820; font-size: 16px; }
 .coin-card-head > div > span { font: 600 11px var(--mono); color: var(--muted); }
-.coin-card-head > svg { color: var(--muted); }
+.coin-card-head > svg { color: var(--muted); margin-top: 2px; }
+.card-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; line-height: 1.4; margin-top: 6px; }
+.coin-description { padding: 2px 20px 11px; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
 .coin-card-data { padding: 13px 0 11px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .coin-card-data > strong { text-align: right; font: 650 11px var(--mono); }
 .coin-card-data small { color: var(--muted); font: 500 10px 'Manrope Variable', sans-serif; }
@@ -233,13 +238,12 @@ dialog::backdrop { background: #08090bdc; }
 .alert-bar { margin-top: 12px; }
 @media (max-width: 900px) { .coin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) {
-    .board-intro { padding-top: 27px; align-items: flex-start; }
-    .board-intro p { font-size: 13px; }
+    .board-intro { padding-top: 19px; }
     .board-intro .primary { min-width: 0; margin-top: 2px; padding-inline: 8px; font-size: 11px; }
     .board-intro .primary svg { width: 14px; }
     .curve-leader { grid-template-columns: auto minmax(0, 1fr); gap: 14px; padding: 12px; }
-    .token-mark.poster { width: 78px; height: 78px; font-size: 24px; }
-    .leader-copy h2 { margin: 5px 0 9px; }
+    .token-mark.poster { width: 98px; height: 98px; font-size: 24px; }
+    .leader-copy h2 { margin: 0 0 4px; }
     .leader-action { grid-column: 2; justify-content: space-between; align-items: center; text-align: left; }
     .leader-action > div { display: flex; align-items: center; gap: 8px; }
     .leader-action strong { font-size: 14px; }
@@ -251,4 +255,17 @@ dialog::backdrop { background: #08090bdc; }
     .board-controls .search input { width: 136px; }
 }
 @media (max-width: 490px) { .coin-grid { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 365px) { .board-intro { flex-wrap: wrap; gap: 13px; } .leader-copy h2 small { display: none; } }
+@media (max-width: 365px) { .leader-copy h2 small { display: none; } }
+
+
+.name-fields { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); gap: 10px; }
+.modal-form textarea { padding: 10px; color: var(--ink); background: #1e2024; border: 1px solid #383a40; border-radius: 5px; width: 100%; resize: vertical; }
+.modal-form .upload-zone { position: relative; display: flex; align-items: center; gap: 12px; padding: 11px 12px; min-height: 66px; border: 1px dashed #527267; border-radius: 6px; background: #1b2527; overflow: hidden; cursor: pointer; }
+.upload-zone:hover, .upload-zone:focus-within { border-color: var(--signal); }
+.upload-zone img { display: block; width: 52px; height: 52px; object-fit: cover; border-radius: 5px; }
+.upload-zone svg { color: var(--signal); flex-shrink: 0; }
+.upload-zone span { display: grid; gap: 2px; }
+.upload-zone b { color: var(--ink); }
+.upload-zone small { font-size: 11px; }
+.modal-form .upload-zone input[type=file] { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
+.coin-upload > button { margin-top: 6px; }

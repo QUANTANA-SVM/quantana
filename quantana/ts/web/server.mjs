@@ -7,6 +7,7 @@ import { PublicKey, SystemProgram } from '@solana/web3.js';
 import { addressFromFalconKey, Wallet } from '../dist/sdk.js';
 import { connectLaunchpad } from '../launchpad-client.mjs';
 import { faucetScope, labelScope, proofDigest } from './proofs.mjs';
+import { DESCRIPTION_LIMIT, imageDigest, imageExtension, MAX_IMAGE_BYTES, validCoinImage } from './coin-media.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const state = resolve(process.env.QTA_WEB_STATE ?? join(root, 'quantana-state/web'));
@@ -20,7 +21,8 @@ const port = Number(process.env.QTA_WEB_PORT ?? 4173);
 const origin = `http://127.0.0.1:${port}`;
 const www = fileURLToPath(new URL('../dist/web/', import.meta.url));
 const drip = 5_000_000_000n;
-await mkdir(state, { recursive: true, mode: 0o700 });
+const media = join(state, 'media');
+await mkdir(media, { recursive: true, mode: 0o700 });
 
 async function readObject(path) {
     try {
@@ -67,13 +69,14 @@ class RequestError extends Error {
     }
 }
 
-async function body(req) {
+async function body(req, limit = 20_000) {
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) throw new RequestError(415, 'JSON is required.');
+    if (Number(req.headers['content-length']) > limit) throw new RequestError(413, 'Request is too large.');
     let bytes = 0;
     const chunks = [];
     for await (const chunk of req) {
         bytes += chunk.length;
-        if (bytes > 20_000) throw new RequestError(413, 'Request is too large.');
+        if (bytes > limit) throw new RequestError(413, 'Request is too large.');
         chunks.push(chunk);
     }
     try {
@@ -106,7 +109,7 @@ function verify(input, fields) {
 
 const methods = new Set(['getGenesisHash', 'getHealth', 'getAccountInfo', 'getMultipleAccounts', 'getBalance',
     'getLatestBlockhash', 'getSignatureStatuses', 'getProgramAccounts', 'sendTransaction', 'simulateTransaction']);
-const mime = { txt: 'text/plain; charset=utf-8', html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', woff: 'font/woff' };
+const mime = { png: 'image/png', webp: 'image/webp', txt: 'text/plain; charset=utf-8', html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', woff: 'font/woff' };
 
 createServer(async (req, res) => {
     res.setHeader('content-security-policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; img-src 'self' data:; style-src 'self'");
@@ -134,20 +137,61 @@ createServer(async (req, res) => {
             return res.end(await reply.text());
         }
         if (req.method === 'POST' && pathname === '/api/labels') {
-            const input = await body(req);
-            const { name, symbol, curve } = input;
-            if (typeof name !== 'string' || name.trim() !== name || name.length < 2 || name.length > 28 || !/^[a-zA-Z0-9 ._-]+$/u.test(name) ||
-                typeof symbol !== 'string' || !/^[A-Z0-9]{2,8}$/.test(symbol) || typeof curve !== 'string' || curve.length > 44) {
-                throw new RequestError(400, 'Check the name and ticker.');
+            const input = await body(req, Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 8000);
+            const { name, symbol, curve, description, image } = input;
+            if (typeof name !== 'string' || name.trim() !== name || name.length < 2 || name.length > 28 || !/^[a-zA-Z0-9 ._-]+$/.test(name) ||
+                typeof symbol !== 'string' || !/^[A-Z0-9]{2,8}$/.test(symbol) || typeof curve !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(curve)) {
+                throw new RequestError(400, 'Check the name, ticker and coin address.');
             }
-            verify(input, labelScope(genesis, curve, name, symbol));
-            const market = await app.status(new PublicKey(curve));
-            if (market.creator !== input.address) throw new RequestError(403, 'Only the coin creator can set its name.');
+            if (typeof description !== 'string' || description.length > DESCRIPTION_LIMIT || description !== description.trim() || /[\x00-\x08\x0b-\x1f\x7f]/.test(description)) {
+                throw new RequestError(400, `The description must be ${DESCRIPTION_LIMIT} characters or fewer.`);
+            }
+            if (image && (typeof image.hash !== 'string' || !/^[a-f0-9]{64}$/.test(image.hash) || !Object.hasOwn(imageExtension, image.type) ||
+                typeof image.data !== 'string' || image.data.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4)) {
+                throw new RequestError(400, 'Invalid coin image.');
+            }
+            verify(input, labelScope(genesis, curve, name, symbol, description, image?.hash ?? ''));
+            let address;
+            try {
+                address = new PublicKey(curve);
+            } catch {
+                throw new RequestError(400, 'Invalid coin address.');
+            }
+            const market = await app.status(address);
+            if (market.creator !== input.address) throw new RequestError(403, 'Only the coin creator can publish its details.');
+            let filename;
+            let bytes;
+            if (image) {
+                bytes = Buffer.from(image.data, 'base64');
+                if (bytes.toString('base64') !== image.data || !validCoinImage(bytes, image.type) || imageDigest(bytes) !== image.hash) {
+                    throw new RequestError(400, 'The image does not match the signed coin details.');
+                }
+                filename = `${image.hash}.${imageExtension[image.type]}`;
+            }
+            const details = { name, symbol, description, ...(filename ? { image: `/media/${filename}` } : {}) };
             await serialized(async () => {
-                labels.set(curve, { name, symbol });
-                await save(labelsPath, labels);
+                if (filename) {
+                    const path = join(media, filename);
+                    await writeFile(`${path}.tmp`, bytes, { mode: 0o600 });
+                    await rename(`${path}.tmp`, path);
+                }
+                const next = new Map(labels).set(curve, details);
+                await save(labelsPath, next);
+                labels.set(curve, details);
             });
-            return sendJson(res, 200, { name, symbol });
+            return sendJson(res, 200, details);
+        }
+        if (req.method === 'GET' && /^\/media\/[a-f0-9]{64}\.(?:webp|png)$/.test(pathname)) {
+            const filename = pathname.slice('/media/'.length);
+            let bytes;
+            try {
+                bytes = await readFile(join(media, filename));
+            } catch (error) {
+                if (error.code === 'ENOENT') throw new RequestError(404, 'Image not found.');
+                throw error;
+            }
+            res.writeHead(200, { 'content-type': mime[filename.split('.').at(-1)], 'cache-control': 'public, max-age=31536000, immutable' });
+            return res.end(bytes);
         }
         if (req.method === 'POST' && pathname === '/api/faucet') {
             if (!faucet) throw new RequestError(503, 'The faucet is not funded yet.');
@@ -168,7 +212,7 @@ createServer(async (req, res) => {
             });
             return sendJson(res, 200, result);
         }
-        if (req.method === 'GET' && (pathname === '/' || pathname === '/BOARD-LICENSE.txt' || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?)$/.test(pathname))) {
+        if (req.method === 'GET' && (pathname === '/' || pathname === '/BOARD-LICENSE.txt' || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?|png|webp)$/.test(pathname))) {
             const name = pathname === '/' ? 'index.html' : pathname.slice(1);
             let bytes;
             try {

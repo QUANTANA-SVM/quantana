@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const here = path => fileURLToPath(new URL(path, import.meta.url));
@@ -12,3 +12,7 @@ await build({
 });
 await copyFile(here('./index.html'), here('../dist/web/index.html'));
 await copyFile(here('./BOARD-LICENSE'), here('../dist/web/BOARD-LICENSE.txt'));
+await mkdir(here('../dist/web/assets/'), { recursive: true });
+for (const name of await readdir(here('./coin-art/'))) {
+    if (name.endsWith('.webp')) await copyFile(here(`./coin-art/${name}`), here(`../dist/web/assets/${name}`));
+}
