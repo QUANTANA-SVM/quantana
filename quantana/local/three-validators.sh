@@ -101,7 +101,7 @@ else
 fi
 snapshots=(--no-snapshots)
 if [[ -n ${QTA_SNAPSHOT_INTERVAL_SLOTS:-} ]]; then
-    snapshots=(--no-incremental-snapshots --full-snapshot-interval-slots "$QTA_SNAPSHOT_INTERVAL_SLOTS")
+    snapshots=(--no-incremental-snapshots --snapshot-interval-slots "$QTA_SNAPSHOT_INTERVAL_SLOTS")
 fi
 export RUST_LOG=${RUST_LOG:-warn,solana_ledger::blockstore_processor=info,solana_metrics::metrics=info}
 exec "$bin/agave-validator" --ledger "$directory/ledger" \
