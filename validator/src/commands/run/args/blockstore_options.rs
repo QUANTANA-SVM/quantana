@@ -160,11 +160,26 @@ impl FromClapArgMatches for BlockstoreCleanupStrategy {
             let limit = match matches.value_of("limit_blockstore_size") {
                 Some(_) => {
                     let limit = value_t!(matches, "limit_blockstore_size", u64)?;
-                    if limit < DEFAULT_MIN_MAX_BLOCKSTORE_SHREDS {
+                    // Loopback development clusters can retain less history when they
+                    // create snapshots locally and keep their RPC on loopback.
+                    let local_dev = matches.is_present("allow_private_addr")
+                        && !matches.is_present("no_snapshots")
+                        && matches.value_of("rpc_bind_address") == Some("127.0.0.1")
+                        && matches
+                            .values_of("bind_address")
+                            .is_some_and(|mut addresses| {
+                                addresses.all(|address| address == "127.0.0.1")
+                            });
+                    let minimum = if local_dev {
+                        1_000_000
+                    } else {
+                        DEFAULT_MIN_MAX_BLOCKSTORE_SHREDS
+                    };
+                    if limit < minimum {
                         return Err(crate::commands::Error::Dynamic(
                             Box::<dyn std::error::Error>::from(format!(
                                 "The provided --limit-blockstore-size value is too small, the \
-                                 minimum value is {DEFAULT_MIN_MAX_BLOCKSTORE_SHREDS}"
+                                 minimum value is {minimum}"
                             )),
                         ));
                     }

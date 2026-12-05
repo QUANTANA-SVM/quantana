@@ -1,0 +1,22 @@
+[Unit]
+Description=Quantana local validator %i
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+User=quantana
+WorkingDirectory=/opt/quantana
+Environment=QTA_BIN_DIR=/opt/quantana/bin
+Environment=QTA_SNAPSHOT_INTERVAL_SLOTS=512
+ExecStart=/opt/quantana/quantana/local/three-validators.sh run %i --limit-blockstore-size 2000000 --rocksdb-compaction-threads 1 --rocksdb-flush-threads 1
+ExecStop=/opt/quantana/quantana/local/three-validators.sh stop %i
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=90
+LimitNOFILE=1000000
+UMask=0077
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

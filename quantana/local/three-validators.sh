@@ -99,6 +99,10 @@ if [[ $node == 1 ]]; then
 else
     set -- --entrypoint 127.0.0.1:18300
 fi
+snapshots=(--no-snapshots)
+if [[ -n ${QTA_SNAPSHOT_INTERVAL_SLOTS:-} ]]; then
+    snapshots=(--no-incremental-snapshots --full-snapshot-interval-slots "$QTA_SNAPSHOT_INTERVAL_SLOTS")
+fi
 export RUST_LOG=${RUST_LOG:-warn,solana_ledger::blockstore_processor=info,solana_metrics::metrics=info}
 exec "$bin/agave-validator" --ledger "$directory/ledger" \
     --identity "$directory/identity.json" --vote-account "$directory/vote.json" \
@@ -107,7 +111,7 @@ exec "$bin/agave-validator" --ledger "$directory/ledger" \
     --rpc-bind-address 127.0.0.1 --rpc-port "$rpc" --rpc-threads 2 --rpc-blocking-threads 2 \
     --full-rpc-api --enable-rpc-transaction-history \
     --expected-genesis-hash "$(cat "$state/genesis.hash")" \
-    --no-genesis-fetch --no-snapshot-fetch --no-snapshots --no-port-check \
+    --no-genesis-fetch --no-snapshot-fetch "${snapshots[@]}" --no-port-check \
     --no-poh-speed-test --no-os-network-limits-test --no-wait-for-vote-to-start-leader \
     --allow-private-addr --no-xdp \
     --log "$directory/validator.log" "$@"

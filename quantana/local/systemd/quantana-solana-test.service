@@ -1,0 +1,20 @@
+[Unit]
+Description=Solana local validator for the Quantana test bridge
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+User=quantana
+WorkingDirectory=/opt/quantana
+Environment=NO_DNA=1
+ExecStart=/opt/quantana/bin/solana-bridge-validator --ledger /opt/quantana/quantana-state/native-bridge/solana-ledger --bind-address 127.0.0.1 --rpc-port 38999 --faucet-port 39900 --gossip-port 19300 --dynamic-port-range 19300-19349 --limit-ledger-size 250000 --quiet
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=90
+LimitNOFILE=1000000
+UMask=0077
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

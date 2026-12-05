@@ -1,0 +1,18 @@
+[Unit]
+Description=Quantana launchpad and test bridge web service
+After=quantana-validator@1.service quantana-solana-test.service
+Wants=quantana-validator@1.service quantana-solana-test.service
+StartLimitIntervalSec=0
+
+[Service]
+User=quantana
+WorkingDirectory=/opt/quantana
+ExecStart=/usr/local/bin/node /opt/quantana/quantana/ts/web/server.mjs
+Restart=on-failure
+RestartSec=4
+UMask=0077
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target
