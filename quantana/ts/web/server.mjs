@@ -10,6 +10,7 @@ import { faucetScope, labelScope, proofDigest } from './proofs.mjs';
 import { DESCRIPTION_LIMIT, imageDigest, imageExtension, MAX_IMAGE_BYTES, validCoinImage } from './coin-media.mjs';
 import { coinLinks } from './coin-links.mjs';
 import { recentTrades } from './trade-history.mjs';
+import { bridgeService } from './bridge-service.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const state = resolve(process.env.QTA_WEB_STATE ?? join(root, 'quantana-state/web'));
@@ -109,6 +110,14 @@ function verify(input, fields) {
     if (!valid) throw new RequestError(403, 'Falcon-512 signature verification failed.');
 }
 
+const bridge = bridgeService({ genesis, verify });
+let bridgeWrites = Promise.resolve();
+function serializeBridge(work) {
+    const next = bridgeWrites.then(work);
+    bridgeWrites = next.catch(() => {});
+    return next;
+}
+
 const methods = new Set(['getGenesisHash', 'getHealth', 'getAccountInfo', 'getMultipleAccounts', 'getBalance',
     'getLatestBlockhash', 'getSignatureStatuses', 'getProgramAccounts', 'sendTransaction', 'simulateTransaction']);
 const mime = { png: 'image/png', webp: 'image/webp', txt: 'text/plain; charset=utf-8', html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', woff: 'font/woff' };
@@ -127,6 +136,12 @@ createServer(async (req, res) => {
             return sendJson(res, 200, { genesis, launchpad, raydium, admin, fee, faucet: Boolean(faucet), drip: drip.toString() });
         }
         if (req.method === 'GET' && pathname === '/api/labels') return sendJson(res, 200, Object.fromEntries(labels));
+        if (req.method === 'GET' && pathname === '/api/bridge') return sendJson(res, 200, await bridge.status());
+        if (req.method === 'POST' && ['/api/bridge/lock-solana', '/api/bridge/settle'].includes(pathname)) {
+            const input = await body(req);
+            const action = pathname.endsWith('/settle') ? bridge.settle : bridge.lockSolana;
+            return sendJson(res, 200, await serializeBridge(() => action(input)));
+        }
         if (req.method === 'GET' && pathname === '/api/trades') {
             let curve;
             try {
@@ -233,7 +248,7 @@ createServer(async (req, res) => {
             });
             return sendJson(res, 200, result);
         }
-        const appPage = ['/', '/board', '/create'].includes(pathname);
+        const appPage = ['/', '/board', '/create', '/bridge'].includes(pathname);
         if (req.method === 'GET' && (appPage || pathname === '/BOARD-LICENSE.txt' || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?|png|webp)$/.test(pathname))) {
             const name = appPage ? 'index.html' : pathname.slice(1);
             let bytes;

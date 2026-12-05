@@ -289,3 +289,52 @@ nav > .bracket { display: inline-flex; }
 .upload-zone small { font-size: 11px; }
 .modal-form .upload-zone input[type=file] { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
 .coin-upload > button { margin-top: 6px; }
+
+.bridge-page { max-width: 784px; margin: 30px auto 15px; }
+.bridge-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
+.bridge-heading h1 { font-size: 32px; }
+.bridge-heading > span { border: 1px solid #625477; border-radius: 4px; background: #2b263d; color: #d7c6f7; padding: 5px 8px; font: 600 11px var(--mono); white-space: nowrap; }
+.bridge-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 286px); align-items: start; gap: 12px; }
+.bridge-main, .bridge-info { min-width: 0; padding: 14px; }
+.bridge-main h2, .bridge-info h2 { font-size: 17px; margin-bottom: 11px; }
+.bridge-form { display: grid; gap: 10px; }
+.bridge-asset { padding: 10px; border: 1px solid var(--stroke); border-radius: 5px; background: #1d2030; min-width: 0; }
+.bridge-asset-header { display: flex; align-items: center; gap: 9px; margin-bottom: 9px; }
+.bridge-asset-icon { display: block; padding: 5px; border: 1px solid #54738b; border-radius: 4px; color: var(--signal); }
+.bridge-asset-icon.solana { color: #d7c6f7; border-color: #67607e; }
+.bridge-asset-header span { display: block; font-size: 11px; }
+.bridge-asset-header strong { font: 700 14px var(--mono); }
+.bridge-input, .bridge-output { display: block; border: 1px solid var(--stroke); border-radius: 4px; background: #151721; padding: 7px 9px; }
+.bridge-input strong { min-height: 34px; }
+.bridge-input input { min-width: 0; }
+.bridge-output > span { color: var(--muted); font-size: 11px; }
+.bridge-output strong { min-height: 34px; display: flex; align-items: center; justify-content: space-between; font: 650 22px var(--mono); }
+.bridge-output small { font-size: 14px; }
+.bridge-asset-wallet, .bridge-available { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; }
+.bridge-asset-wallet { margin-top: 6px; }
+.bridge-available strong { color: var(--ink); font-family: var(--mono); }
+.bridge-copy { font-size: 11px; white-space: nowrap; }
+.bridge-switch { justify-self: center; min-width: 38px; min-height: 33px; color: var(--signal); border: 1px solid var(--stroke); background: #222638; }
+.bridge-cta { justify-content: space-between; }
+.bridge-review p { margin: 9px 0 15px; }
+.bridge-review-actions { display: flex; justify-content: space-between; gap: 8px; }
+.bridge-main .error { margin-top: 8px; }
+.bridge-info p { margin-top: 10px; font-size: 12px; line-height: 1.55; color: var(--muted); }
+.bridge-auth { display: flex; gap: 7px; align-items: center; color: var(--signal); padding-top: 11px; border-top: 1px solid var(--stroke); margin-top: 11px; font: 550 11px/1.6 var(--mono); }
+.bridge-progress p { color: var(--muted); font: 600 13px var(--mono); }
+.bridge-steps { list-style: none; margin: 14px 0; padding: 0; }
+.bridge-steps li { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0 8px 21px; }
+.bridge-steps li::before { content: ''; position: absolute; left: 3px; top: 14px; width: 7px; height: 7px; border: 1px solid var(--muted); border-radius: 50%; background: var(--panel); z-index: 1; }
+.bridge-steps li:first-child::after { content: ''; position: absolute; left: 7px; top: 19px; bottom: -16px; border-left: 1px solid var(--stroke); }
+.bridge-steps li[data-done=true]::before { background: var(--signal); border-color: var(--signal); }
+.bridge-steps strong, .bridge-steps span { display: block; font-size: 12px; }
+.bridge-steps span { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.bridge-progress > .secondary { margin-top: 12px; }
+@media (max-width: 700px) {
+    .bridge-page { margin-top: 21px; }
+    .bridge-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 445px) {
+    .topbar-inner { height: auto; min-height: 58px; flex-wrap: wrap; row-gap: 5px; padding-block: 8px 6px; }
+    .topbar-inner nav { order: 2; min-height: 23px; flex-basis: 100%; gap: 16px; }
+}

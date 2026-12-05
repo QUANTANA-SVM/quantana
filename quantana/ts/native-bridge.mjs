@@ -11,31 +11,23 @@ import {
     getAssociatedTokenAddressSync, getMintLen,
 } from '@solana/spl-token';
 import { Rpc, Wallet, signTransaction, transactionId } from './dist/sdk.js';
+import { BRIDGE_CAP as cap, BRIDGE_DECIMALS as decimals, bridgeNonce as u64, bridgePda as pda, lockQtaIx, outboundAddress } from './bridge-instructions.mjs';
+export { QTA_RATIO } from './bridge-instructions.mjs';
 
 const configPath = process.env.QTA_NATIVE_BRIDGE_CONFIG ?? fileURLToPath(new URL('../../quantana-state/native-bridge/config.json', import.meta.url));
 const system = SystemProgram.programId;
 const token = TOKEN_2022_PROGRAM_ID;
 const associated = ASSOCIATED_TOKEN_PROGRAM_ID;
-const decimals = 6;
-export const QTA_RATIO = 1000n;
 export const CONFIRM_TIMEOUT_MS = 120_000;
-const cap = 2_000_000n;
 const testSupply = 8n * cap;
 const key = value => new PublicKey(value);
 const ro = pubkey => ({ pubkey, isSigner: false, isWritable: false });
 const rw = pubkey => ({ pubkey, isSigner: false, isWritable: true });
 const signer = pubkey => ({ pubkey, isSigner: true, isWritable: true });
 const disc = (kind, name) => createHash('sha256').update(`${kind}:${name}`).digest().subarray(0, 8);
-const u64 = value => {
-    const bytes = Buffer.alloc(8);
-    bytes.writeBigUInt64LE(value);
-    return bytes;
-};
 const ix = (programId, name, keys, ...args) => new TransactionInstruction({
     programId, keys, data: Buffer.concat([disc('global', name), ...args]),
 });
-const pda = (program, ...seeds) => PublicKey.findProgramAddressSync(seeds.map(seed =>
-    seed instanceof PublicKey ? seed.toBuffer() : Buffer.from(seed)), program)[0];
 const ata = (mint, holder) => getAssociatedTokenAddressSync(mint, holder, true, token);
 const createAta = (payer, mint, holder) =>
     createAssociatedTokenAccountIdempotentInstruction(payer, ata(mint, holder), holder, mint, token);
@@ -98,7 +90,7 @@ export async function connect(path = configPath, urls) {
     const escrow = ata(mint, spl.route);
     const holding = ata(mint, solanaUser.publicKey);
     const nativeUser = key(qtaUser.address);
-    const out = (route, sender, nonce) => pda(program, 'out', route, sender, u64(nonce));
+    const out = (route, sender, nonce) => outboundAddress(program, route, sender, nonce);
     const inbound = (route, id) => pda(program, 'in', route, id);
 
     async function classicWire(wallet, instructions, extraSigners = []) {
@@ -180,11 +172,10 @@ export async function connect(path = configPath, urls) {
     }
 
     function lockIx(leg, user, recipient, amount, nonce) {
+        if (leg === native) return lockQtaIx(program, native.route, user, recipient, amount, nonce);
         const address = out(leg.route, user, nonce);
-        const accounts = leg === native
-            ? [signer(user), rw(native.route), rw(native.vault), rw(address), ro(system)]
-            : [signer(user), rw(spl.route), ro(mint), rw(ata(mint, user)), rw(escrow), rw(address), ro(token), ro(associated), ro(system)];
-        return { record: address, instruction: ix(program, leg === native ? 'lock_qta' : 'lock_spl', accounts,
+        const accounts = [signer(user), rw(spl.route), ro(mint), rw(ata(mint, user)), rw(escrow), rw(address), ro(token), ro(associated), ro(system)];
+        return { record: address, instruction: ix(program, 'lock_spl', accounts,
             u64(nonce), recipient.toBuffer(), u64(amount)) };
     }
 
@@ -195,11 +186,9 @@ export async function connect(path = configPath, urls) {
         return { record: record.toBase58(), signature, nonce };
     }
 
-    async function prepareRelay(source, record) {
-        const destination = source === spl ? native : spl;
-        await Promise.all([readRoute(source, destination), readRoute(destination, source)]);
-        const data = await account(source, record, 'Outbound', 120);
-        if (!data) throw new Error('No finalized source record');
+    async function sourceRecord(source, record, commitment = 'finalized') {
+        const data = await account(source, record, 'Outbound', 120, commitment);
+        if (!data) return null;
         const route = key(data.subarray(8, 40));
         const sender = key(data.subarray(40, 72));
         const nonce = data.readBigUInt64LE(72);
@@ -208,8 +197,16 @@ export async function connect(path = configPath, urls) {
         if (!route.equals(source.route) || !record.equals(out(route, sender, nonce)) || !amount || amount > cap) {
             throw new Error('Source record belongs to a different route or amount');
         }
+        return { sender, nonce, recipient, amount };
+    }
+
+    async function prepareRelay(source, record) {
+        const destination = source === spl ? native : spl;
+        const [, , outbound] = await Promise.all([readRoute(source, destination), readRoute(destination, source), sourceRecord(source, record)]);
+        if (!outbound) throw new Error('No finalized source record');
+        const { recipient, amount } = outbound;
         const id = createHash('sha256').update('quantana:native-bridge:receipt:v1').update(source.genesis.toBuffer())
-            .update(program.toBuffer()).update(route.toBuffer()).update(record.toBuffer()).digest();
+            .update(program.toBuffer()).update(source.route.toBuffer()).update(record.toBuffer()).digest();
         const receipt = inbound(destination.route, id);
         const instructions = destination === native
             ? [ix(program, 'release_qta', [signer(native.operator), rw(native.route), rw(native.vault), rw(recipient), rw(receipt), ro(system)], id, u64(amount))]
@@ -218,15 +215,20 @@ export async function connect(path = configPath, urls) {
         return { destination, receipt, instructions, id, amount, recipient };
     }
 
-    async function relay(source, record) {
-        const { destination, receipt, instructions, id, amount, recipient } = await prepareRelay(source, record);
-        const prior = await account(destination, receipt, 'Receipt', 80, 'confirmed');
+    async function received({ destination, receipt, id, amount, recipient }, commitment) {
+        const prior = await account(destination, receipt, 'Receipt', 80, commitment);
         if (prior) {
             if (!prior.subarray(8, 40).equals(id) || !key(prior.subarray(40, 72)).equals(recipient) || prior.readBigUInt64LE(72) !== amount) {
                 throw new Error('Existing receipt does not match the finalized source record');
             }
-            return { receipt: receipt.toBase58(), alreadyRelayed: true };
         }
+        return Boolean(prior);
+    }
+
+    async function relay(source, record) {
+        const prepared = await prepareRelay(source, record);
+        const { destination, receipt, instructions } = prepared;
+        if (await received(prepared, 'confirmed')) return { receipt: receipt.toBase58(), alreadyRelayed: true };
         const signature = await send(destination, destination === native ? qtaOperator : solanaOperator, instructions);
         return { receipt: receipt.toBase58(), signature };
     }
@@ -235,7 +237,7 @@ export async function connect(path = configPath, urls) {
         escrow: escrow.toBase58(), nativeVault: native.vault.toBase58(), testSolanaWallet: solanaUser.publicKey.toBase58(),
         testQuantanaWallet: nativeUser.toBase58(),
         lockedSplAtoms: await readRoute(spl, native), redeemableSplAtoms: await readRoute(native, spl) });
-    return { config, wallets, spl, native, mint, holding, escrow, nativeUser, send, initialize, lock, lockIx, prepareRelay, relay, status };
+    return { config, wallets, spl, native, mint, holding, escrow, nativeUser, send, initialize, lock, lockIx, sourceRecord, prepareRelay, received, relay, status };
 }
 
 async function run([command, ...args]) {

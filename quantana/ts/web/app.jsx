@@ -6,6 +6,7 @@ import { PublicKey, SystemProgram } from '@solana/web3.js';
 import { CAP, QTA, connectLaunchpad, reserveAt } from '../launchpad-client.mjs';
 import { authorize, faucetScope, labelScope } from './proofs.mjs';
 import { Board, identity, stage, TokenMark } from './board.jsx';
+import { Bridge } from './bridge.jsx';
 import { DESCRIPTION_LIMIT } from './coin-media.mjs';
 import { coinLinkFields, coinLinks } from './coin-links.mjs';
 import { prepareCoinImage } from './image-upload.mjs';
@@ -25,6 +26,7 @@ function exact(value, unit = QTA) {
 const short = value => value ? `${value.slice(0, 5)}…${value.slice(-4)}` : '—';
 const routeFromUrl = () => ({
     create: location.pathname === '/create',
+    bridge: location.pathname === '/bridge',
     market: new URLSearchParams(location.search).get('market'),
 });
 const key = value => new PublicKey(value);
@@ -345,7 +347,7 @@ function App() {
     const [historySnapshot, setHistory] = useState(null);
     const [chartMode, setChartMode] = useState('price');
 
-    const active = route.create ? null : route.market;
+    const active = route.create || route.bridge ? null : route.market;
     const market = markets.find(item => item.curve === active);
     const historyData = historySnapshot?.curve === active ? historySnapshot : null;
     const pool = poolSnapshot?.mint === market?.mint ? poolSnapshot?.data : null;
@@ -517,12 +519,19 @@ function App() {
     return <>
         <header className="topbar"><div className="topbar-inner">
             <a className="brand" href="/" onClick={follow} aria-label="Quantana Launchpad"><span className="brand-icon"><Crosshair size={17}/></span>Quantana</a>
-            <nav aria-label="Main navigation"><a className="bracket" aria-current={!active && !route.create ? 'page' : undefined} href="/" onClick={follow}>Board</a><button type="button" className="bracket" onClick={() => { if (requireWallet()) setModal('send'); }}>Send QTA</button></nav>
+            <nav aria-label="Main navigation">
+                <a className="bracket" aria-current={!active && !route.create && !route.bridge ? 'page' : undefined} href="/" onClick={follow}>Board</a>
+                <a className="bracket" aria-current={route.bridge ? 'page' : undefined} href="/bridge" onClick={follow}>Bridge</a>
+                <button type="button" className="bracket" onClick={() => { if (requireWallet()) setModal('send'); }}>Send QTA</button>
+            </nav>
             <div className="top-actions"><span className="network"><i className={connected ? 'online' : ''}/>{connected ? 'Local testnet' : 'Connecting'}</span><button type="button" className="wallet-button" onClick={() => setModal('wallet')}><WalletIcon size={15}/>{walletTitle}</button></div>
         </div></header>
         <main className="wrap">
             {warning && !modal && !route.create && <div className="alert-bar" role="alert">{warning}<button className="icon-btn" aria-label="Dismiss message" onClick={() => setWarning('')}><X size={16}/></button></div>}
-            {route.create ? <LaunchCoinForm back={follow} busy={busy} ready={Boolean(app)} pending={pendingLaunch} warning={warning} submit={createMarket}/>
+            {route.bridge ? config ? <Bridge app={app} api={api} atoms={atoms} balance={balances.native} genesis={config.genesis} wallet={wallet}
+                openWallet={() => setModal('wallet')} refreshWallet={() => refresh().catch(err => setWarning(prettyError(err)))} prettyError={prettyError}/>
+                : <div className="empty"><h1>Bridge</h1><p>Connecting to Quantana…</p></div>
+                : route.create ? <LaunchCoinForm back={follow} busy={busy} ready={Boolean(app)} pending={pendingLaunch} warning={warning} submit={createMarket}/>
                 : !active ? <Board coins={markets} open={setMarket} ready={ready} create={follow}/>
                 : <>
             <div className="coin-breadcrumb"><a className="bracket" href="/" onClick={follow}>Go back</a>{market && <span>{display}</span>}</div>

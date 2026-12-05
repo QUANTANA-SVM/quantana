@@ -34,6 +34,16 @@ Use **Create wallet** to create and encrypt a Falcon‑512 wallet on this device
 
 Phantom supports its integrated networks. Quantana runs as a separate network with Falcon‑512 transaction authorization and provides its own browser wallet. [Phantom network support](https://help.phantom.com/articles/46595961428627) · [Solana v1 in Phantom](https://docs.phantom.com/recipes/transactions/send-solana-v1-transaction)
 
+## Bridge
+
+Open [Bridge](http://127.0.0.1:4173/bridge) with the two local chains running. The **Local test mode** route exchanges the configured Solana localnet Token‑2022 mint, shown as TEST, for native QTA and back at a fixed 1:1 rate. The demo Solana wallet pays SOL fees and rent. Quantana fees and account rent are charged to the wallet that signs the QTA lock. The route has a 2 QTA capacity and redemption requires tokens available in escrow.
+
+The browser signs the inbound test request with its Falcon key, binding the mint, amount, wallet, route, nonce, and both genesis hashes. The local demo wallet then signs the TEST lock with Ed25519. The operator waits for source finality and signs the QTA payout with Falcon‑512. When reversing direction, the browser signs the QTA lock with Falcon‑512, and the local Solana operator signs the TEST payout with Ed25519.
+
+The tab saves the source record in the browser so opening it again resumes progress. It shows a destination receipt and both transaction IDs when available from local RPC. The test service uses only the configured loopback RPC URLs. See [Bridge deployment and trust model](BRIDGE.md) for the setup, relay recovery, and mint configuration.
+
+The Chrome round trip locked 0.4 TEST, released 0.4 native QTA, then returned 0.4 TEST and restored both reserves. All three Quantana validators finalized and reproduced both Falcon transactions. The test also covered resuming after reload, replaying an already-settled request, rejecting a modified signed amount, and rejecting a simulated Ed25519 lock on Quantana.
+
 ## Browser verification
 
 Chrome verification covered the English board, coin page, and creation form at desktop and mobile widths. It issued Copper Relay with an image, description, and signed links, bought and sold on its curve, and performed a Raydium swap in the Meridian pool. The launch, both curve trades, Raydium swap, and faucet transfer all finalized on the three local validators with a shared genesis. The metadata endpoint rejected a modified signed link and a URL with an unsafe scheme.
