@@ -1,0 +1,77 @@
+diff --git a/programs/cp-swap/src/lib.rs b/programs/cp-swap/src/lib.rs
+index 2040697..1967cfa 100644
+--- a/programs/cp-swap/src/lib.rs
++++ b/programs/cp-swap/src/lib.rs
+@@ -20,11 +20,14 @@ solana_security_txt::security_txt! {
+ }
+
+ #[cfg(feature = "devnet")]
+ declare_id!("DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb");
+-#[cfg(not(feature = "devnet"))]
++#[cfg(not(any(feature = "devnet", feature = "localnet")))]
+ declare_id!("CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C");
+
++#[cfg(feature = "localnet")]
++declare_id!(Pubkey::from_str_const(env!("QTA_RAYDIUM_PROGRAM")));
++
+ pub mod admin {
+     #[cfg(not(feature = "localnet"))]
+     use super::pubkey;
+     use super::Pubkey;
+@@ -42,41 +45,51 @@ pub mod admin {
+ pub mod create_pool_fee_reveiver {
+     use super::{pubkey, Pubkey};
+     #[cfg(feature = "devnet")]
+     pub const ID: Pubkey = pubkey!("3oE58BKVt8KuYkGxx8zBojugnymWmBiyafWgMrnb6eYy");
+-    #[cfg(not(feature = "devnet"))]
++    #[cfg(feature = "localnet")]
++    pub const ID: Pubkey = Pubkey::from_str_const(env!("QTA_RAYDIUM_FEE_ACCOUNT"));
++    #[cfg(not(any(feature = "devnet", feature = "localnet")))]
+     pub const ID: Pubkey = pubkey!("DNXgeM9EiiaAbaWvwjHj9fQQLAX5ZsfHyvmYUNRAdNC8");
+ }
+
+ pub mod collect_lamports {
+     use super::{pubkey, Pubkey};
+     #[cfg(feature = "devnet")]
+     pub const ID: Pubkey = pubkey!("DRaydJNq54dSDHUqYCE3G8YySgaXfZucbh7dTXw9fBMs");
+-    #[cfg(not(feature = "devnet"))]
++    #[cfg(feature = "localnet")]
++    pub const ID: Pubkey = Pubkey::from_str_const(env!("CPSWAP_LOCALNET_ADMIN"));
++    #[cfg(not(any(feature = "devnet", feature = "localnet")))]
+     pub const ID: Pubkey = pubkey!("RayGkhY93thaTgCv98sx1pNLgBHhJDxWUeZXp4bjmnp");
+ }
+
+ pub mod fund_fee_owner {
+     use super::{pubkey, Pubkey};
+     #[cfg(feature = "devnet")]
+     pub const ID: Pubkey = pubkey!("DRay33UmULQCeawH3dVpJfN3uqLj6Qtq4ymSRx2pAgGK");
+-    #[cfg(not(feature = "devnet"))]
++    #[cfg(feature = "localnet")]
++    pub const ID: Pubkey = Pubkey::from_str_const(env!("CPSWAP_LOCALNET_ADMIN"));
++    #[cfg(not(any(feature = "devnet", feature = "localnet")))]
+     pub const ID: Pubkey = pubkey!("FUNDduJTA7XcckKHKfAoEnnhuSud2JUCUZv6opWEjrBU");
+ }
+
+ pub mod protocol_fee_owner {
+     use super::{pubkey, Pubkey};
+     #[cfg(feature = "devnet")]
+     pub const ID: Pubkey = pubkey!("DRay33UmULQCeawH3dVpJfN3uqLj6Qtq4ymSRx2pAgGK");
+-    #[cfg(not(feature = "devnet"))]
++    #[cfg(feature = "localnet")]
++    pub const ID: Pubkey = Pubkey::from_str_const(env!("CPSWAP_LOCALNET_ADMIN"));
++    #[cfg(not(any(feature = "devnet", feature = "localnet")))]
+     pub const ID: Pubkey = pubkey!("ProCXqRcXJjoUd1RNoo28bSizAA6EEqt9wURZYPDc5u");
+ }
+
+ pub mod shared_creator_fee_owner {
+     use super::{pubkey, Pubkey};
+     #[cfg(feature = "devnet")]
+     pub const ID: Pubkey = pubkey!("DRay2aRSqmGVMkcvsQNU4iskM1ztX31EP7pyrtrntqBQ");
+-    #[cfg(not(feature = "devnet"))]
++    #[cfg(feature = "localnet")]
++    pub const ID: Pubkey = Pubkey::from_str_const(env!("CPSWAP_LOCALNET_ADMIN"));
++    #[cfg(not(any(feature = "devnet", feature = "localnet")))]
+     pub const ID: Pubkey = pubkey!("RayRrPVNAg3hTPa1yfZiR49FqCpkmiLaP4yWsVBnoBZ");
+ }
+
+ pub const AUTH_SEED: &str = "vault_and_lp_mint_auth_seed";

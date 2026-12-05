@@ -28,6 +28,7 @@ anchor-spl = { version = "=1.1.2", default-features = false, features = ["token"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
 
 [workspace]
+members = ["launchpad"]
 
 [profile.release]
 overflow-checks = true

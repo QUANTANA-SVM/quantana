@@ -111,6 +111,10 @@ QTA_AMM_WALLET="$PWD/quantana-state/assets/amm-admin.json" npm run demo --prefix
 
 Сценарий проверяет перевод QTA, отклонение испорченной подписи и Ed25519-подстановки через симуляцию и TPU, повторную подпись уже исполненного сообщения, выпуск и переводы SPL Token и Token‑2022, Anchor-счё­тчик, PDA/CPI, пул Raydium и обмен между двумя типами токенов. Mock bridge сжигает токены в исходной сети. Доверенный релеер читает финализированную запись и подписывает выпуск в сети назначения. PDA-квитанция предотвращает повторный выпуск для той же записи.
 
+## Launchpad с миграцией в Raydium
+
+[Инструкция для локального launchpad](LAUNCHPAD.md) описывает выпуск токена, торговлю по bonding curve, миграцию в Raydium CP‑Swap, свопы за wrapped QTA и возврат в нативную монету. Пользовательские транзакции CLI подписываются Falcon‑512.
+
 ## Архитектура и совместимость
 
 [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) даёт лимит 4096 байт и позволяет сохранить существующие QUIC, фрагментацию леджера, PoH, RPC и SVM-путь. Falcon-512 padded требует 897 байт открытого ключа и 666 байт доказательства. ML‑DSA‑44 требует 1312 и 2420 байт соответственно. Поэтому Falcon помещается в одну транзакцию с двумя подписантами и оставляет место прикладным инструкциям. Anza опубликовала прототип PQ-кластера и подход к регистрации резервных ключей. Blueshift Vector проверяет Falcon и ML‑DSA в программе SVM и использует PDA для CPI. Quantana проверяет Falcon на уровне валидатора, поэтому приложение видит обычный `is_signer` исходного аккаунта. Rust использует PQClean через `pqcrypto-falcon`, TypeScript — `@noble/post-quantum`. [Прототип Anza](https://solana.com/news/solana-is-going-post-quantum), [эксперимент Falcon в Anza SDK](https://github.com/anza-xyz/solana-sdk/actions/runs/21565395301), [Vector](https://github.com/blueshift-gg/vector), [Blueshift Falcon verifier](https://github.com/blueshift-gg/solana-falcon512)
