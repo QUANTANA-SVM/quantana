@@ -2,11 +2,13 @@
 // bharathbabu3017/pump-fun-clone-evm (eb2684db482d28bb9b5d865f316fb6234e642655).
 // See BOARD-LICENSE for the upstream MIT notice. Coin data and artwork are local to Quantana.
 import React, { useState } from 'react';
-import { ArrowRight, ArrowUpRight, Crown, Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpRight, Crown, Search } from 'lucide-react';
 import { CAP, QTA } from '../launchpad-client.mjs';
 
 const funding = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 const raised = coin => BigInt(coin.raisedAtoms);
+const qtaRaised = coin => funding.format(Number(raised(coin)) / Number(QTA));
+const short = address => `${address.slice(0, 4)}…${address.slice(-4)}`;
 const progress = coin => Number(BigInt(coin.sold) * 1000n / CAP) / 10;
 export const identity = coin => coin?.label ?? {
     name: coin ? `Coin ${coin.mint.slice(0, 4)}` : 'Coin', symbol: coin?.mint.slice(0, 4).toUpperCase() ?? '—',
@@ -50,36 +52,43 @@ export function Board({ coins, open, create, ready }) {
 
     return <div className="coin-board">
         <section className="board-intro">
-            <button type="button" className="primary" disabled={!ready} onClick={create}><Plus size={19}/>Launch a coin</button>
+            <a className="bracket create-link" href="/create" onClick={create}>Start a new coin</a>
         </section>
         {leader && <section className="king-section" aria-labelledby="king-title">
-            <h1 id="king-title"><Crown aria-hidden="true" size={21}/> King of the Hill</h1>
+            <h1 id="king-title"><Crown aria-hidden="true" size={17}/> King of the Hill</h1>
             <CoinLink coin={leader} open={open} className="curve-leader">
                 <TokenMark market={leader} size="poster"/>
-                <div className="leader-copy"><h2>{identity(leader).name} <small>{identity(leader).symbol}</small></h2>
+                <div className="leader-copy">
+                    <span className="card-creator" title={leader.creator}>Created by {short(leader.creator)}</span>
+                    <span className="card-raised">{qtaRaised(leader)} QTA raised</span>
+                    <h2>{identity(leader).name} <small>({identity(leader).symbol})</small></h2>
                     {identity(leader).description && <p className="card-description">{identity(leader).description}</p>}
                     <CoinProgress coin={leader}/>
                 </div>
-                <div className="leader-action"><div><span>Raised</span><strong>{funding.format(Number(raised(leader)) / Number(QTA))} QTA</strong></div><span className="leader-arrow" aria-hidden="true"><ArrowUpRight size={23}/></span></div>
+                <ArrowUpRight className="leader-arrow" aria-hidden="true" size={16}/>
             </CoinLink>
         </section>}
+        <form className="board-search" role="search" onSubmit={event => event.preventDefault()}>
+            <label className="search"><Search size={16} aria-hidden="true"/><input type="search" aria-label="Search coins" placeholder="Search by name, ticker or mint" value={search} onChange={event => setSearch(event.target.value)}/></label>
+        </form>
         <section className="board-list" aria-labelledby="board-title">
-            <h2 id="board-title">Coin board</h2>
             <div className="board-controls">
+                <h2 id="board-title">Coin board</h2>
                 <div className="filters" aria-label="Filter by market stage">{[['all','All coins'],['curve','On curve'],['pool','Raydium']].map(([value, name]) =>
                     <button key={value} type="button" className={filter === value ? 'on' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>{name}</button>)}</div>
-                <div className="board-tools"><label className="search"><Search size={16}/><input type="search" aria-label="Search coins" placeholder="Name, ticker or mint" value={search} onChange={event => setSearch(event.target.value)}/></label>
-                    <label className="board-sort"><SlidersHorizontal size={15}/><select aria-label="Sort coins" value={sort} onChange={event => setSort(event.target.value)}><option value="raised">Most raised</option><option value="name">Name A–Z</option></select></label></div>
+                <label className="board-sort">Sort by <select aria-label="Sort coins" value={sort} onChange={event => setSort(event.target.value)}><option value="raised">Most raised</option><option value="name">Name A–Z</option></select></label>
             </div>
             {visible.length > 0 ? <div className="coin-grid">
                 {visible.map(coin => <CoinLink key={coin.curve} coin={coin} open={open} className="coin-card">
                     <div className="coin-card-head"><TokenMark market={coin} size="board-mark"/>
-                        <div className="coin-card-copy"><h3>{identity(coin).name}</h3><span>{identity(coin).symbol}</span>
+                        <div className="coin-card-copy">
+                            <span className="card-creator" title={coin.creator}>Created by {short(coin.creator)}</span>
+                            <span className="card-raised">{qtaRaised(coin)} QTA raised</span>
+                            <h3>{identity(coin).name} <small>({identity(coin).symbol})</small></h3>
                             {identity(coin).description && <p className="card-description">{identity(coin).description}</p>}
-                        </div><ArrowRight size={17}/>
+                        </div>
                     </div>
-                    <div className="coin-card-data"><span className={`stage ${coin.pool ? 'graduated' : ''}`}><i/>{stage(coin)}</span><strong>{funding.format(Number(raised(coin)) / Number(QTA))} QTA <small>raised</small></strong></div>
-                    <CoinProgress coin={coin}/>
+                    <div className="coin-card-data"><span className={`stage ${coin.pool ? 'graduated' : ''}`}><i/>{stage(coin)}</span><CoinProgress coin={coin}/></div>
                 </CoinLink>)}
             </div> : <p className="table-empty" role="status">{!ready ? 'Loading coins…' : coins.length ? 'No coins match these filters.' : 'Launched coins will appear here.'}</p>}
         </section>

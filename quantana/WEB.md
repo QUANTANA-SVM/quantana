@@ -1,8 +1,10 @@
 # Quantana Coin Board
 
-Open `http://127.0.0.1:4173/` on the computer running Quantana. The board shows live coins with artwork, a King of the Hill section for the active curve with the most QTA raised, search, market-stage filters, and individual coin pages. From a coin page, users can trade on the bonding curve, migrate a completed curve to Raydium CP‑Swap, and swap in the resulting pool.
+Open `http://127.0.0.1:4173/` on the computer running Quantana. The board shows live coins with artwork, a King of the Hill section for the active curve with the most QTA raised, search, and market-stage filters. The board also opens at `/board`. To launch a coin, use `/create`. Coin pages retain their `/?market=<curve address>` links.
 
-The board adapts the launch, featured coin, search, and card-grid flow from the MIT-licensed [2024 Pump-style frontend](https://github.com/bharathbabu3017/pump-fun-clone-evm/tree/eb2684db482d28bb9b5d865f316fb6234e642655/frontend). Quantana supplies its own identity, coin artwork, RPC integration, and Falcon wallet. See the [upstream MIT notice](ts/web/BOARD-LICENSE).
+The compact board, chart beside the order form, and single-column creation page use the August 13, 2024 captures as layout references. Quantana uses its own English interface, artwork, RPC integration, and Falcon wallet. [Archived board](https://web.archive.org/web/20240813020029/https://pump.fun/board) · [Archived creation page](https://web.archive.org/web/20240813024212/https://pump.fun/create) · [2024 coin-page screenshot (p. 47)](https://www.beosin.com/resources/2024_Global_Web3_Security_Report%2C_AML_Analysis_%26_Crypto_Regulatory_Landscape.pdf#page=47)
+
+The board retains the featured-coin and card-grid flow adapted from the MIT-licensed [2024 Pump-style frontend](https://github.com/bharathbabu3017/pump-fun-clone-evm/tree/eb2684db482d28bb9b5d865f316fb6234e642655/frontend). See the [upstream MIT notice](ts/web/BOARD-LICENSE).
 
 ## Run locally
 
@@ -18,9 +20,11 @@ The server reads `quantana-state/launchpad/config.json`, verifies the RPC genesi
 
 The **Get 5 QTA** button uses a separate funded Falcon wallet named `faucet.json` in that directory. The faucet issues one grant per wallet address while funds last.
 
-## Coin artwork and descriptions
+## Coin details and trading
 
-**Launch a coin** accepts a description up to 400 characters and a PNG, JPEG, or WebP image up to 5 MB. The form previews the image before signing. The browser prepares a static image up to 512 pixels per edge and signs the coin name, ticker, description, and image hash. The server verifies that signature against the on-chain coin creator and serves the saved image by its SHA-256 hash.
+**Start a new coin** opens a form for the name, ticker, description up to 400 characters, and a PNG, JPEG, or WebP image up to 5 MB. **Show more options** accepts an optional HTTPS website, X profile, and Telegram link. The browser previews a static image up to 512 pixels per edge. It signs the coin name, ticker, description, image hash, and any supplied links. The server verifies that signature against the on-chain coin creator and serves the saved image by its SHA-256 hash. The launchpad charges 1 QTA for creation. Network fees and account rent also apply.
+
+Coin pages retain trading on the bonding curve, graduation to Raydium CP‑Swap, and swaps in the resulting pool. The price chart and trades table read confirmed curve trades and Raydium swaps from the Quantana RPC. The chart plots QTA exchanged per token in execution order. It excludes the separate launchpad charge. The **Bonding curve** tab shows the configured curve. The endpoint reads up to 16 recent transactions mentioning each venue and returns up to 16 successful, individually identifiable trades. Available history depends on what the local RPC retains.
 
 The sample artwork in [coin-art](ts/web/coin-art) was generated with the built-in ImageGen tool and encoded as WebP for the board. The prompts called for original square, text-free art. Atlas is a smiling teal planet in a violet arcade orbit, Meridian an orange comet with a pink trail, Kiln a ceramic fire sprite in a welding visor, and the fallback a mint-green hexagonal token with a four-point star.
 
@@ -32,4 +36,6 @@ Phantom supports its integrated networks. Quantana runs as a separate network wi
 
 ## Browser verification
 
-Chrome verification covers the English board, image loading, the King of the Hill section, invalid upload rejection, image preview, live coin issuance with an uploaded image and description, persistence after reload, and the mobile layout. The trade and wallet flows use the existing Falcon‑512 client. The application and RPC bind to loopback. Deployment to other devices requires HTTPS and a separate network configuration.
+Chrome verification covered the English board, coin page, and creation form at desktop and mobile widths. It issued Copper Relay with an image, description, and signed links, bought and sold on its curve, and performed a Raydium swap in the Meridian pool. The launch, both curve trades, Raydium swap, and faucet transfer all finalized on the three local validators with a shared genesis. The metadata endpoint rejected a modified signed link and a URL with an unsafe scheme.
+
+The application and RPC bind to loopback. Deployment to other devices requires HTTPS and a separate network configuration.

@@ -8,6 +8,8 @@ import { addressFromFalconKey, Wallet } from '../dist/sdk.js';
 import { connectLaunchpad } from '../launchpad-client.mjs';
 import { faucetScope, labelScope, proofDigest } from './proofs.mjs';
 import { DESCRIPTION_LIMIT, imageDigest, imageExtension, MAX_IMAGE_BYTES, validCoinImage } from './coin-media.mjs';
+import { coinLinks } from './coin-links.mjs';
+import { recentTrades } from './trade-history.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const state = resolve(process.env.QTA_WEB_STATE ?? join(root, 'quantana-state/web'));
@@ -120,11 +122,24 @@ createServer(async (req, res) => {
         if (req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin)) {
             throw new RequestError(403, 'Use the local Quantana address.');
         }
-        const { pathname } = new URL(req.url, origin);
+        const { pathname, searchParams } = new URL(req.url, origin);
         if (req.method === 'GET' && pathname === '/api/config') {
             return sendJson(res, 200, { genesis, launchpad, raydium, admin, fee, faucet: Boolean(faucet), drip: drip.toString() });
         }
         if (req.method === 'GET' && pathname === '/api/labels') return sendJson(res, 200, Object.fromEntries(labels));
+        if (req.method === 'GET' && pathname === '/api/trades') {
+            let curve;
+            try {
+                curve = new PublicKey(searchParams.get('coin') ?? '');
+            } catch {
+                throw new RequestError(400, 'Invalid coin address.');
+            }
+            const market = await app.status(curve).catch(error => {
+                if (error.message === 'Invalid curve account') throw new RequestError(404, 'Coin not found.');
+                throw error;
+            });
+            return sendJson(res, 200, await recentTrades(app, market));
+        }
         if (req.method === 'POST' && pathname === '/rpc') {
             const command = await body(req);
             if (!methods.has(command.method) || (command.method === 'getProgramAccounts' && command.params?.[0] !== launchpad)) {
@@ -150,7 +165,13 @@ createServer(async (req, res) => {
                 typeof image.data !== 'string' || image.data.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4)) {
                 throw new RequestError(400, 'Invalid coin image.');
             }
-            verify(input, labelScope(genesis, curve, name, symbol, description, image?.hash ?? ''));
+            let links;
+            try {
+                links = coinLinks(input.links);
+            } catch (error) {
+                throw new RequestError(400, error.message);
+            }
+            verify(input, labelScope(genesis, curve, name, symbol, description, image?.hash ?? '', links));
             let address;
             try {
                 address = new PublicKey(curve);
@@ -168,7 +189,7 @@ createServer(async (req, res) => {
                 }
                 filename = `${image.hash}.${imageExtension[image.type]}`;
             }
-            const details = { name, symbol, description, ...(filename ? { image: `/media/${filename}` } : {}) };
+            const details = { name, symbol, description, links, ...(filename ? { image: `/media/${filename}` } : {}) };
             await serialized(async () => {
                 if (filename) {
                     const path = join(media, filename);
@@ -212,8 +233,9 @@ createServer(async (req, res) => {
             });
             return sendJson(res, 200, result);
         }
-        if (req.method === 'GET' && (pathname === '/' || pathname === '/BOARD-LICENSE.txt' || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?|png|webp)$/.test(pathname))) {
-            const name = pathname === '/' ? 'index.html' : pathname.slice(1);
+        const appPage = ['/', '/board', '/create'].includes(pathname);
+        if (req.method === 'GET' && (appPage || pathname === '/BOARD-LICENSE.txt' || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?|png|webp)$/.test(pathname))) {
+            const name = appPage ? 'index.html' : pathname.slice(1);
             let bytes;
             try {
                 bytes = await readFile(join(www, name));
