@@ -11,3 +11,4 @@ await build({
     loader: { '.woff2': 'file', '.woff': 'file' },
 });
 await copyFile(here('./index.html'), here('../dist/web/index.html'));
+await copyFile(here('./BOARD-LICENSE'), here('../dist/web/BOARD-LICENSE.txt'));

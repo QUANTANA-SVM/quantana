@@ -117,7 +117,7 @@ QTA_AMM_WALLET="$PWD/quantana-state/assets/amm-admin.json" npm run demo --prefix
 
 ## Веб-интерфейс
 
-[Веб-терминал Quantana](WEB.md) управляет рынками launchpad и включает браузерный Falcon-кошелёк с паролем и зашифрованной копией.
+[Quantana Coin Board](WEB.md) показывает рынки launchpad и включает браузерный Falcon-кошелёк с паролем и зашифрованной копией.
 
 ## Двусторонний тестовый мост
 

@@ -18,7 +18,7 @@ function checkRecord(record) {
         typeof record.iv !== 'string' || record.iv.length !== 16 ||
         typeof record.ciphertext !== 'string' || record.ciphertext.length > 20_000 ||
         decode(record.salt).length !== 16 || decode(record.iv).length !== 12 || decode(record.ciphertext).length < 16) {
-        throw new Error('Файл резервной копии не распознан.');
+        throw new Error('Backup file is not recognized.');
     }
 }
 
@@ -29,8 +29,8 @@ async function deriveKey(password, salt) {
 }
 
 export async function makeVault(password) {
-    if (storedVault()) throw new Error('В этом браузере уже есть кошелёк.');
-    if (password.length < 10) throw new Error('Используй пароль из 10 символов или больше.');
+    if (storedVault()) throw new Error('This browser already has a wallet.');
+    if (password.length < 10) throw new Error('Use a password with at least 10 characters.');
     const wallet = Wallet.generate();
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -54,11 +54,11 @@ export async function unlockVault(record, password) {
         bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode(record.iv), additionalData: aad }, key,
             decode(record.ciphertext)));
     } catch {
-        throw new Error('Пароль неверный или файл повреждён.');
+        throw new Error('Incorrect password or damaged backup file.');
     }
     try {
         const wallet = Wallet.import(JSON.parse(new TextDecoder().decode(bytes)));
-        if (wallet.address !== record.address) throw new Error('Адрес в резервной копии не совпадает.');
+        if (wallet.address !== record.address) throw new Error('The backup wallet address does not match.');
         return wallet;
     } finally {
         bytes.fill(0);
@@ -66,12 +66,12 @@ export async function unlockVault(record, password) {
 }
 
 export async function restoreVault(file, password) {
-    if (file.size > 24_000) throw new Error('Файл резервной копии слишком большой.');
+    if (file.size > 24_000) throw new Error('The backup file is too large.');
     const record = JSON.parse(await file.text());
     const wallet = await unlockVault(record, password);
     const current = storedVault();
     if (current && current.address !== wallet.address) {
-        throw new Error('Для другого кошелька открой приложение в отдельном профиле браузера.');
+        throw new Error('To use another wallet, open the app in a separate browser profile.');
     }
     localStorage.setItem(slot, JSON.stringify(record));
     return wallet;
