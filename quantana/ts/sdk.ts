@@ -224,8 +224,8 @@ export class Rpc {
         ]);
     }
 
-    async confirm(signature: string, commitment: 'confirmed' | 'finalized' = 'confirmed'): Promise<void> {
-        const deadline = Date.now() + 40_000;
+    async confirm(signature: string, commitment: 'confirmed' | 'finalized' = 'confirmed', timeoutMs = 40_000): Promise<void> {
+        const deadline = Date.now() + timeoutMs;
         while (Date.now() < deadline) {
             const { value: [status] } = await this.request<{
                 value: [{ err: unknown; confirmationStatus: string } | null];
