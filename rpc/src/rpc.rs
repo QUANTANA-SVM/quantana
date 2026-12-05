@@ -4001,7 +4001,7 @@ pub mod rpc_full {
             }
 
             if !skip_preflight {
-                let verification_error = transaction.verify().err();
+                let verification_error = verify_wire_authorization(&wire_transaction).err();
 
                 if verification_error.is_none() && !meta.config.skip_preflight_health_check {
                     match meta.health.check() {
@@ -4109,7 +4109,7 @@ pub mod rpc_full {
                     "unsupported encoding: {tx_encoding}. Supported encodings: base58, base64"
                 ))
             })?;
-            let (_, mut unsanitized_tx) =
+            let (wire_transaction, mut unsanitized_tx) =
                 decode_and_deserialize::<VersionedTransaction>(data, binary_encoding)?;
 
             let bank = &*meta.get_bank_with_config(RpcContextConfig {
@@ -4140,7 +4140,7 @@ pub mod rpc_full {
                 sanitize_transaction(unsanitized_tx, bank, bank.get_reserved_account_keys())?;
 
             let verification_error = if sig_verify {
-                transaction.verify().err()
+                verify_wire_authorization(&wire_transaction).err()
             } else {
                 None
             };
@@ -4549,6 +4549,16 @@ where
             ))
         })
         .map(|output| (wire_output, output))
+}
+
+fn verify_wire_authorization(wire: &[u8]) -> std::result::Result<(), TransactionError> {
+    let view = agave_transaction_view::transaction_view::UnsanitizedTransactionView::try_new_unsanitized(wire)
+        .map_err(|_| TransactionError::SanitizeFailure)?;
+    if quantana_auth::verify(&view) {
+        Ok(())
+    } else {
+        Err(TransactionError::SignatureFailure)
+    }
 }
 
 fn sanitize_transaction(

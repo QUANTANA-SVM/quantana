@@ -53,6 +53,15 @@ impl Precompile {
 /// The list of all precompiled programs
 static PRECOMPILES: LazyLock<Vec<Precompile>> = LazyLock::new(|| {
     vec![
+        // Transaction ingress and replay verify the proof against the full message.
+        // Execution only consumes the marker; it never grants signer privileges.
+        Precompile::new(quantana_auth::PROGRAM_ID, None, |data, _, _| {
+            if quantana_auth::valid_marker_data(data) {
+                Ok(())
+            } else {
+                Err(PrecompileError::InvalidInstructionDataSize)
+            }
+        }),
         Precompile::new(
             solana_sdk_ids::secp256k1_program::id(),
             None, // always enabled

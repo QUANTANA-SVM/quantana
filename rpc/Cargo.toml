@@ -30,6 +30,8 @@ dev-context-only-utils = [
 ]
 
 [dependencies]
+agave-transaction-view = { workspace = true }
+quantana-auth = { workspace = true }
 agave-feature-set = { workspace = true }
 agave-snapshots = { workspace = true }
 agave-votor-messages = { workspace = true }

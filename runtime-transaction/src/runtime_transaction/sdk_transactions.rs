@@ -7,6 +7,7 @@ use {
         },
         transaction_with_meta::{StaticTransactionWithMeta, TransactionWithMeta},
     },
+    agave_transaction_view::transaction_view::UnsanitizedTransactionView,
     solana_message::{AddressLoader, TransactionSignatureDetails},
     solana_pubkey::Pubkey,
     solana_svm_transaction::instruction::SVMInstruction,
@@ -15,7 +16,7 @@ use {
         simple_vote_transaction_checker::is_simple_vote_transaction,
         versioned::{VersionedTransaction, sanitized::SanitizedVersionedTransaction},
     },
-    solana_transaction_error::TransactionResult as Result,
+    solana_transaction_error::{TransactionError, TransactionResult as Result},
     std::{borrow::Cow, collections::HashSet},
 };
 
@@ -27,7 +28,23 @@ impl RuntimeTransaction<SanitizedVersionedTransaction> {
     ) -> Result<Self> {
         let message_hash = match message_hash {
             MessageHash::Precomputed(hash) => hash,
-            MessageHash::Compute => sanitized_versioned_tx.get_message().message.hash(),
+            MessageHash::Compute => {
+                let message = &sanitized_versioned_tx.get_message().message;
+                if matches!(message, solana_message::VersionedMessage::V1(_))
+                    && message.static_account_keys().contains(&quantana_auth::PROGRAM_ID)
+                {
+                    let wire = wincode::serialize(&VersionedTransaction {
+                        message: message.clone(),
+                        signatures: sanitized_versioned_tx.signatures().to_vec(),
+                    })
+                    .map_err(|_| TransactionError::SanitizeFailure)?;
+                    let view = UnsanitizedTransactionView::try_new_unsanitized(wire.as_slice())
+                        .map_err(|_| TransactionError::SanitizeFailure)?;
+                    quantana_auth::message_hash(&view).ok_or(TransactionError::SanitizeFailure)?
+                } else {
+                    message.hash()
+                }
+            }
         };
         let is_simple_vote_tx = is_simple_vote_tx
             .unwrap_or_else(|| is_simple_vote_transaction(&sanitized_versioned_tx));

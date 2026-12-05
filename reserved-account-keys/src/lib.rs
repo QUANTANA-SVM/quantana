@@ -143,6 +143,7 @@ static RESERVED_ACCOUNTS: std::sync::LazyLock<Vec<ReservedAccount>> =
             // be removed without breaking consensus.
             // We will use this address eventually.
             ReservedAccount::new_active(loader_v4::id()),
+            ReservedAccount::new_active(quantana_auth::PROGRAM_ID),
             ReservedAccount::new_active(secp256k1_program::id()),
             ReservedAccount::new_active(secp256r1_program::id()),
             #[allow(deprecated)]

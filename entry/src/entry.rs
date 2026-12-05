@@ -10,8 +10,6 @@ use {
     crossbeam_channel::{Receiver, Sender},
     log::*,
     rayon::{ThreadPool, prelude::*},
-    smallvec::SmallVec,
-    solana_address::Address,
     solana_cost_model::shred_limit::DEFAULT_MAX_DATA_SHREDS_PER_SLOT,
     solana_hash::Hash,
     solana_merkle_tree::MerkleTree,
@@ -235,8 +233,6 @@ pub enum EntryType<Tx: TransactionWithMeta> {
 #[derive(Debug)]
 struct TxVerificationData<D: TransactionData> {
     is_simple_vote: bool,
-    signatures: SmallVec<[Signature; 2]>,
-    signer_pubkeys: SmallVec<[Address; 2]>,
     message_hash: Hash,
     transaction_view: UnsanitizedTransactionView<D>,
 }
@@ -261,14 +257,7 @@ where
         let all_valid = self
             .signatures
             .par_iter()
-            .flat_map_iter(|tx| {
-                let message = tx.transaction_view.message_data();
-                tx.signatures
-                    .iter()
-                    .zip(tx.signer_pubkeys.iter())
-                    .map(move |(signature, pubkey)| (signature, pubkey, message))
-            })
-            .all(|(signature, pubkey, message)| signature.verify(pubkey.as_ref(), message));
+            .all(|tx| quantana_auth::verify(&tx.transaction_view));
 
         if all_valid {
             Ok(())
@@ -278,25 +267,12 @@ where
     }
 
     #[cfg(feature = "dev-context-only-utils")]
-    /// Per-signature verification baseline, kept only for benchmarking against
-    /// [`Self::verify`].
+    /// Sequential verification baseline for benchmarking against [`Self::verify`].
     pub fn verify_single_loop_for_benches(&self) -> Result<()> {
-        self.signatures.par_iter().try_for_each(|tx_signatures| {
-            if tx_signatures
-                .signatures
-                .iter()
-                .zip(tx_signatures.signer_pubkeys.iter())
-                .all(|(signature, pubkey)| {
-                    signature.verify(
-                        pubkey.as_ref(),
-                        tx_signatures.transaction_view.message_data(),
-                    )
-                })
-            {
-                Ok(())
-            } else {
-                Err(TransactionError::SignatureFailure)
-            }
+        self.signatures.iter().try_for_each(|tx| {
+            quantana_auth::verify(&tx.transaction_view)
+                .then_some(())
+                .ok_or(TransactionError::SignatureFailure)
         })
     }
 
@@ -309,18 +285,12 @@ where
     }
 
     pub fn verify_signatures(&self, index: usize) -> bool {
-        let tx_data = &self.signatures[index];
-        let message = tx_data.transaction_view.message_data();
-        tx_data
-            .signatures
-            .iter()
-            .zip(&tx_data.signer_pubkeys)
-            .all(|(signature, pubkey)| signature.verify(pubkey.as_ref(), message))
+        quantana_auth::verify(&self.signatures[index].transaction_view)
     }
 
     pub fn vote_transaction_message_hash(&self, index: usize) -> Option<Hash> {
         let tx_data = &self.signatures[index];
-        (tx_data.is_simple_vote && !tx_data.signatures.is_empty()).then_some(tx_data.message_hash)
+        (tx_data.is_simple_vote && !tx_data.transaction_view.signatures().is_empty()).then_some(tx_data.message_hash)
     }
 
     pub fn vote_transaction_message_hashes(&self) -> Vec<Hash> {
@@ -329,7 +299,8 @@ where
             .filter(|tx_signatures| tx_signatures.is_simple_vote)
             .filter_map(|tx_signatures| {
                 tx_signatures
-                    .signatures
+                    .transaction_view
+                    .signatures()
                     .first()
                     .map(|_| tx_signatures.message_hash)
             })
@@ -481,16 +452,12 @@ where
             if static_account_keys.len() < num_signers {
                 return Err(TransactionError::SanitizeFailure);
             }
-            let signatures = transaction_view.signatures().iter().copied().collect();
-            let signer_pubkeys = static_account_keys[..num_signers].iter().copied().collect();
             let verified_transaction = verify(transaction_view.clone())?;
             let message_hash = *verified_transaction.message_hash();
             unverified_signatures.signatures.push(TxVerificationData {
                 is_simple_vote: verified_transaction.is_simple_vote_transaction(),
-                signatures,
                 message_hash,
                 transaction_view,
-                signer_pubkeys,
             });
 
             Ok(verified_transaction)

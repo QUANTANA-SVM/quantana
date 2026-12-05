@@ -5788,18 +5788,11 @@ impl Bank {
                 .sanitize(&solana_runtime_transaction::sanitize_config::sanitize_config())
                 .map_err(|_| TransactionError::SanitizeFailure)?;
 
-            if verification_mode == TransactionVerificationMode::FullVerification {
-                let message_data = sanitized_tx.message_data();
-                let keys = sanitized_tx.static_account_keys().iter();
-                let signatures = sanitized_tx.signatures().iter();
-
-                for (key, signature) in keys.zip(signatures) {
-                    let valid_signature = signature.verify(key.as_ref(), message_data);
-                    if !valid_signature {
-                        return Err(TransactionError::SignatureFailure);
-                    }
-                }
-            };
+            if verification_mode == TransactionVerificationMode::FullVerification
+                && !quantana_auth::verify(&sanitized_tx)
+            {
+                return Err(TransactionError::SignatureFailure);
+            }
 
             let sanitized_tx = RuntimeTransaction::<SanitizedTransactionView<_>>::try_new(
                 sanitized_tx,

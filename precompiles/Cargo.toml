@@ -19,6 +19,7 @@ rustdoc-args = ["--cfg=docsrs"]
 agave-unstable-api = []
 
 [dependencies]
+quantana-auth = { workspace = true }
 agave-feature-set = { workspace = true }
 bincode = { workspace = true }
 ed25519-dalek = "=1.0.1"

@@ -1,5 +1,8 @@
 [workspace]
 members = [
+    "quantana/auth",
+    "quantana/cli",
+    "quantana/sdk",
     "account-decoder",
     "account-decoder-client-types",
     "accounts-cluster-bench",
@@ -167,6 +170,7 @@ used_underscore_binding = "deny"
 new_without_default = "allow"
 
 [workspace.dependencies]
+quantana-auth = { path = "quantana/auth" }
 Inflector = "0.11.4"
 agave-banking-stage-ingress-types = { path = "banking-stage-ingress-types", version = "=4.4.2", features = ["agave-unstable-api"] }
 agave-bls-cert-verify = { path = "bls-cert-verify", version = "=4.4.2", features = ["agave-unstable-api"] }

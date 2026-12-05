@@ -1,0 +1,26 @@
+[package]
+name = "quantana-sdk"
+version = "0.1.0"
+edition = { workspace = true }
+license = "Apache-2.0"
+description = "Rust SDK for Falcon-512 user transactions on Quantana"
+
+[dependencies]
+anyhow = { workspace = true }
+pqcrypto-falcon = { version = "=0.4.1", default-features = false, features = ["std"] }
+pqcrypto-traits = "0.3.5"
+quantana-auth = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+solana-hash = { workspace = true }
+solana-instruction = { workspace = true }
+solana-message = { workspace = true, features = ["wincode"] }
+solana-pubkey = { workspace = true }
+solana-signature = { workspace = true }
+solana-signer = { workspace = true }
+solana-transaction = { workspace = true, features = ["wincode"] }
+wincode = { workspace = true }
+
+[dev-dependencies]
+agave-transaction-view = { workspace = true }
+solana-keypair = { workspace = true }
+solana-system-interface = { workspace = true }

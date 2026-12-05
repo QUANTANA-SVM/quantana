@@ -1,0 +1,16 @@
+[package]
+name = "quantana-auth"
+version = "0.1.0"
+edition = { workspace = true }
+license = "Apache-2.0"
+description = "Quantana Falcon-512 transaction authorization and replay identity"
+
+[dependencies]
+agave-transaction-view = { workspace = true }
+pqcrypto-falcon = { version = "=0.4.1", default-features = false, features = ["std"] }
+pqcrypto-traits = "0.3.5"
+sha2 = "0.10.9"
+solana-hash = { workspace = true }
+solana-message = { workspace = true, features = ["blake3", "wincode"] }
+solana-pubkey = { workspace = true, features = ["curve25519"] }
+solana-signature = { workspace = true, features = ["verify"] }

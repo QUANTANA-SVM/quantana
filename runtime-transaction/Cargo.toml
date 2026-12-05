@@ -27,6 +27,7 @@ dev-context-only-utils = [
 ]
 
 [dependencies]
+quantana-auth = { workspace = true }
 agave-feature-set = { workspace = true }
 agave-transaction-view = { workspace = true }
 bytes = { workspace = true }

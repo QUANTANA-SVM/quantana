@@ -85,7 +85,8 @@ where
 {
     let message_hash = match message_hash {
         MessageHash::Precomputed(hash) => hash,
-        MessageHash::Compute => VersionedMessage::hash_raw_message(transaction.message_data()),
+        MessageHash::Compute => quantana_auth::message_hash(transaction)
+            .ok_or(TransactionError::SanitizeFailure)?,
     };
     let is_simple_vote_tx =
         is_simple_vote_tx.unwrap_or_else(|| is_simple_vote_transaction(transaction));
