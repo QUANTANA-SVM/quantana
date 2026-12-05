@@ -56,8 +56,9 @@ export function bridgeService({ genesis, verify }) {
 
     async function status() {
         const bridge = await client();
-        const [route, fixture] = await Promise.all([
+        const [route, fixture, recordRent] = await Promise.all([
             bridge.status(), getAccount(bridge.spl.chain, bridge.holding, 'finalized', TOKEN_2022_PROGRAM_ID),
+            bridge.native.chain.getMinimumBalanceForRentExemption(120),
         ]);
         if (!fixture.mint.equals(bridge.mint) || !fixture.owner.equals(bridge.wallets.solanaUser.publicKey)) {
             throw new Error('Unexpected bridge test wallet');
@@ -68,6 +69,7 @@ export function bridgeService({ genesis, verify }) {
             solanaRoute: route.solanaRoute, quantanaRoute: route.quantanaRoute,
             lockedAtoms: route.lockedSplAtoms.toString(), redeemableAtoms: route.redeemableSplAtoms.toString(),
             demoBalanceAtoms: fixture.amount.toString(),
+            recordRentAtoms: String(recordRent),
         };
     }
 

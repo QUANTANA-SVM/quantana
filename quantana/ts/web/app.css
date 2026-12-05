@@ -219,7 +219,7 @@ nav > .bracket { display: inline-flex; }
 .chart-options button, .amount-presets button { border: 1px solid var(--stroke); border-radius: 4px; padding: 5px 8px; font: 600 11px var(--mono); color: var(--muted); }
 .chart-options button[aria-pressed=true], .amount-presets button:hover:enabled { color: var(--signal); background: #243648; border-color: #4a637b; }
 .chart-empty { display: grid; align-content: center; justify-items: center; gap: 8px; color: var(--muted); text-align: center; font-size: 12px; border: 1px dashed var(--stroke); border-radius: 4px; }
-.amount-presets { margin-top: 7px; }
+.amount-presets { margin-top: 7px; flex-wrap: wrap; }
 .amount-presets button { flex: 1; background: #212434; white-space: nowrap; }
 .order-submit.sell { background: #e8adbf; color: #321622; }
 .order-submit.sell:hover:enabled { background: #f4c3d0; }

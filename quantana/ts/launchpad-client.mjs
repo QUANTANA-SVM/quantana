@@ -11,6 +11,7 @@ import { Rpc, signTransaction, transactionId } from './dist/sdk.js';
 
 export const QTA = 1_000_000_000n;
 export const CAP = 1_000_000_000n;
+export const MIGRATION_RENT_BUDGET = 100_000_000n;
 const virtualBase = 2n * CAP;
 const virtualQuote = 10n * QTA;
 const system = SystemProgram.programId;
@@ -81,20 +82,41 @@ export async function connectLaunchpad(config, url = config.rpc) {
         };
     };
 
-    async function send(wallet, instructions) {
+    async function prepare(wallet, instructions) {
+        const lifetime = await rpc.lifetime();
         const wire = await signTransaction({
             payer: wallet.address, wallets: [wallet], instructions: instructions.map(toKit),
-            lifetime: await rpc.lifetime(), computeUnitLimit: 700_000,
+            lifetime, computeUnitLimit: 700_000,
         });
+        return { wire, signature: transactionId(wire), lastValidBlockHeight: lifetime.lastValidBlockHeight };
+    }
+
+    async function submit(prepared, retry = false) {
+        const { wire, signature: expected, lastValidBlockHeight } = prepared;
+        if (transactionId(wire) !== expected) throw Object.assign(new Error('The saved transaction does not match its signature.'), { mayResign: true });
+        if (retry) {
+            const { value: [status] } = await rpc.request('getSignatureStatuses', [[expected], { searchTransactionHistory: true }]);
+            if (status?.err) throw Object.assign(new Error('The previous transaction failed. Review it and sign again.'), { mayResign: true });
+            if (['confirmed', 'finalized'].includes(status?.confirmationStatus)) return expected;
+            if (!status && await rpc.request('getBlockHeight', [{ commitment: 'finalized' }]) > lastValidBlockHeight) {
+                throw Object.assign(new Error('The transaction expired. Review it and sign again.'), { mayResign: true });
+            }
+        }
         let signature;
         try {
             signature = await rpc.send(wire);
         } catch (error) {
-            throw new Error(`${error.message}\n${JSON.stringify(error.data)}`, { cause: error });
+            throw Object.assign(new Error(`${error.message}\n${JSON.stringify(error.data)}`, { cause: error }), {
+                mayResign: !retry && error.code === -32002,
+            });
         }
-        if (signature !== transactionId(wire)) throw new Error('Unexpected transaction ID');
+        if (signature !== expected) throw new Error('Unexpected transaction ID');
         await rpc.confirm(signature);
         return signature;
+    }
+
+    async function send(wallet, instructions) {
+        return submit(await prepare(wallet, instructions));
     }
 
     function launchIx(user, nonce) {
@@ -230,5 +252,5 @@ export async function connectLaunchpad(config, url = config.rpc) {
         return { nativeMint: quote.toBase58(), ammConfig: ammConfig.toBase58() };
     }
 
-    return { rpc, chain, config, addresses, poolAddresses, markets, walletBalances, poolBalances, send, launchIx, tradeIxs, migrateIxs, swapIxs, unwrapIx, bootstrap, status };
+    return { rpc, chain, config, addresses, poolAddresses, markets, walletBalances, poolBalances, prepare, submit, send, launchIx, tradeIxs, migrateIxs, swapIxs, unwrapIx, bootstrap, status };
 }

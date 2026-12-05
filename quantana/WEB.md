@@ -19,10 +19,13 @@ npm run web:start --prefix quantana/ts
 The server reads `quantana-state/launchpad/config.json`, verifies the RPC genesis and the launchpad and Raydium programs, and forwards a restricted set of RPC methods. Set `QTA_LAUNCHPAD_CONFIG` to choose another deployment and `QTA_WEB_PORT` to choose another port. The ledger stores coin state. The server stores creator-signed coin details, uploaded images, and faucet claims in `quantana-state/web` by default, configurable via `QTA_WEB_STATE`.
 
 The **Get 5 QTA** button uses a separate funded Falcon wallet named `faucet.json` in that directory. The faucet issues one grant per wallet address while funds last.
+If the browser misses the faucet response, use the same button to check the original grant. The server persists the signed transfer before submission.
 
 ## Coin details and trading
 
 **Start a new coin** opens a form for the name, ticker, description up to 400 characters, and a PNG, JPEG, or WebP image up to 5 MB. **Show more options** accepts an optional HTTPS website, X profile, and Telegram link. The browser previews a static image up to 512 pixels per edge. It signs the coin name, ticker, description, image hash, and any supplied links. The server verifies that signature against the on-chain coin creator and serves the saved image by its SHA-256 hash. The launchpad charges 1 QTA for creation. Network fees and account rent also apply.
+
+If publication is interrupted, reopen the creation page in the same browser and choose **Publish coin details** or **Resume coin launch**. The browser keeps the image, fields, and on-chain coin address for that attempt. On a coin page, **Max** fills the available token balance for selling, and **Remaining** fills the curve inventory for buying. The review shows launchpad fees and the graduation rent budget separately.
 
 Coin pages retain trading on the bonding curve, graduation to Raydium CP‑Swap, and swaps in the resulting pool. The price chart and trades table read confirmed curve trades and Raydium swaps from the Quantana RPC. The chart plots QTA exchanged per token in execution order. It excludes the separate launchpad charge. The **Bonding curve** tab shows the configured curve. The endpoint reads up to 16 recent transactions mentioning each venue and returns up to 16 successful, individually identifiable trades. Available history depends on what the local RPC retains.
 
@@ -31,6 +34,8 @@ The sample artwork in [coin-art](ts/web/coin-art) was generated with the built-i
 ## Browser wallet
 
 Use **Create wallet** to create and encrypt a Falcon‑512 wallet on this device. **Download backup** exports the encrypted wallet. Restore it in another browser with **Restore from file** and the same password. Wallet keys are encrypted with AES‑256‑GCM using a key derived through PBKDF2‑SHA‑256. The browser signs transactions locally and submits the signed bytes to RPC.
+
+If a reviewed transaction loses its response, use **Check pending transaction** in the same tab. It checks the signature and can resend the same bytes. Once the network reports an expired blockhash or a failed transaction, review the action again.
 
 Phantom supports its integrated networks. Quantana runs as a separate network with Falcon‑512 transaction authorization and provides its own browser wallet. [Phantom network support](https://help.phantom.com/articles/46595961428627) · [Solana v1 in Phantom](https://docs.phantom.com/recipes/transactions/send-solana-v1-transaction)
 
@@ -42,10 +47,10 @@ The browser signs the inbound test request with its Falcon key, binding the mint
 
 The tab saves the source record in the browser so opening it again resumes progress. It shows a destination receipt and both transaction IDs when available from local RPC. The test service uses only the configured loopback RPC URLs. See [Bridge deployment and trust model](BRIDGE.md) for the setup, relay recovery, and mint configuration.
 
-The Chrome round trip locked 0.4 TEST, released 0.4 native QTA, then returned 0.4 TEST and restored both reserves. All three Quantana validators finalized and reproduced both Falcon transactions. The test also covered resuming after reload, replaying an already-settled request, rejecting a modified signed amount, and rejecting a simulated Ed25519 lock on Quantana.
+The Chrome round trip locked 0.4 TEST, released 0.4 native QTA, then returned 0.4 TEST and restored both reserves. All three Quantana validators finalized and reproduced both Falcon transactions. The test also covered resuming after reload, replaying an already-settled request, rejecting a modified signed amount, and rejecting a simulated Ed25519 lock on Quantana. The reverse form reserves the network fee and the transfer-record deposit before it enables review.
 
 ## Browser verification
 
-Chrome verification covered the English board, coin page, and creation form at desktop and mobile widths. It issued Copper Relay with an image, description, and signed links, bought and sold on its curve, and performed a Raydium swap in the Meridian pool. The launch, both curve trades, Raydium swap, and faucet transfer all finalized on the three local validators with a shared genesis. The metadata endpoint rejected a modified signed link and a URL with an unsafe scheme.
+Chrome verification covered the English board, wallet creation and encrypted restore, faucet and native transfer, creation form, curve buys and sells, Raydium graduation, swaps in both directions, wQTA unwrapping, and Bridge. It also checked the main pages at 320 pixels. Simulated response loss covered connecting to the network, claiming from the faucet, checking a submitted send after reload, and resuming coin publication without a second launch. The three Quantana validators finalized and reproduced 11 Falcon transactions from the launchpad run and both Falcon transactions from the separate Bridge round trip.
 
 The application and RPC bind to loopback. Deployment to other devices requires HTTPS and a separate network configuration.

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp,
     Copy, Crosshair, ImagePlus, LockKeyhole, ShieldCheck, Wallet as WalletIcon, X } from 'lucide-react';
 import { PublicKey, SystemProgram } from '@solana/web3.js';
-import { CAP, QTA, connectLaunchpad, reserveAt } from '../launchpad-client.mjs';
+import { CAP, MIGRATION_RENT_BUDGET, QTA, connectLaunchpad, reserveAt } from '../launchpad-client.mjs';
 import { authorize, faucetScope, labelScope } from './proofs.mjs';
 import { Board, identity, stage, TokenMark } from './board.jsx';
 import { Bridge } from './bridge.jsx';
@@ -16,6 +16,7 @@ import './app.css';
 
 const TOK = 1_000_000n;
 const fee = QTA;
+const emptyBalances = { native: 0n, wrapped: 0n, tokens: 0n };
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 const format = (atoms, unit = QTA) => fmt.format(Number(atoms) / Number(unit));
 function exact(value, unit = QTA) {
@@ -23,6 +24,7 @@ function exact(value, unit = QTA) {
     const fraction = (value % unit).toString().padStart(unit.toString().length - 1, '0').replace(/0+$/, '');
     return fraction ? `${whole}.${fraction}` : whole;
 }
+const signedAmount = value => value < 0n ? `−${exact(-value)}` : exact(value);
 const short = value => value ? `${value.slice(0, 5)}…${value.slice(-4)}` : '—';
 const routeFromUrl = () => ({
     create: location.pathname === '/create',
@@ -30,6 +32,12 @@ const routeFromUrl = () => ({
     market: new URLSearchParams(location.search).get('market'),
 });
 const key = value => new PublicKey(value);
+const launchSlot = genesis => `quantana:launch:v1:${genesis}`;
+const reviewSlot = genesis => `quantana:review:v1:${genesis}`;
+function savedState(storage, slot) {
+    try { return JSON.parse(storage.getItem(slot)); }
+    catch { return null; }
+}
 const prettyError = error => {
     const message = error.message ?? String(error);
     if (/InsufficientFundsForRent|insufficient lamports|insufficient funds/i.test(message)) return 'Your wallet balance does not cover this transaction and its fees.';
@@ -193,10 +201,11 @@ function RecentTrades({ history, symbol }) {
     </section>;
 }
 
-function AccountDialog({ wallet, config, balances, onWallet, close, perform, refresh }) {
+function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, close, perform, refresh, continueToSend }) {
     const [mode, setMode] = useState(storedVault() ? 'unlock' : 'create');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [claimStatus, setClaimStatus] = useState('');
     const stored = storedVault();
     async function submit(event) {
         event.preventDefault();
@@ -206,31 +215,39 @@ function AccountDialog({ wallet, config, balances, onWallet, close, perform, ref
         try {
             if (mode === 'create' && password !== values.get('repeat')) throw new Error('Passwords do not match.');
             const next = mode === 'create' ? await makeVault(password) : mode === 'restore' ? await restoreVault(values.get('backup'), password) : await unlockVault(stored, password);
-            onWallet(next);
+            onWallet(next, mode === 'create');
         } catch (err) {
             setError(prettyError(err));
         } finally {
             setBusy(false);
         }
     }
-    if (wallet) return <Modal title="Your wallet" close={close}>
+    if (wallet) return <Modal title="Your wallet" close={() => { if (!busy) close(); }}>
         <section className="account-panel">
-            <div className="account-balance"><span>Native balance</span><strong>{format(balances.native)} <small>QTA</small></strong></div>
+            <div className="account-balance"><span>Native balance</span><strong>{balanceLoading ? 'Loading…' : <>{format(balances.native)} <small>QTA</small></>}</strong></div>
             <div className="copy-row"><span className="mono">{wallet.address}</span><button className="icon-btn" type="button" aria-label="Copy wallet address" onClick={() => navigator.clipboard.writeText(wallet.address)}><Copy size={17}/></button></div>
             <div className="wallet-actions">
-                {config.faucet && <button className="primary" disabled={busy} onClick={async () => {
+                {config.faucet && <button className="primary" disabled={busy || Boolean(claimStatus)} onClick={async () => {
                     setBusy(true); setError('');
-                    try { const result = await api('/api/faucet', authorize(wallet, faucetScope(config.genesis, wallet.address))); perform(result.signature, 'Test QTA received'); await refresh(); }
+                    try {
+                        const result = await api('/api/faucet', authorize(wallet, faucetScope(config.genesis, wallet.address)));
+                        const message = result.alreadyClaimed ? 'Test QTA already claimed' : 'Test QTA received';
+                        setClaimStatus(message);
+                        perform(result.signature, message);
+                        refresh();
+                    }
                     catch (err) { setError(prettyError(err)); } finally { setBusy(false); }
-                }}>Get {format(BigInt(config.drip))} QTA</button>}
-                <button className="secondary" onClick={downloadVault}><ArrowDownToLine size={16}/>Download backup</button>
-                <button className="secondary" onClick={() => { onWallet(null); close(); }}><LockKeyhole size={16}/>Lock wallet</button>
+                }}>{claimStatus ? 'Test QTA claimed' : `Get ${format(BigInt(config.drip))} QTA`}</button>}
+                <button className="secondary" disabled={busy} onClick={downloadVault}><ArrowDownToLine size={16}/>Download backup</button>
+                <button className="secondary" disabled={busy} onClick={() => { onWallet(null); close(); }}><LockKeyhole size={16}/>Lock wallet</button>
             </div>
             {error && <p className="error" role="alert">{error}</p>}
+            {claimStatus && <p className="positive small" role="status">{claimStatus}</p>}
             <p className="muted small">Your password encrypts the wallet. Save the backup file to restore it on another device.</p>
+            {continueToSend && <button className="secondary" type="button" disabled={busy} onClick={continueToSend}>Continue to send QTA <ArrowRight size={16}/></button>}
         </section>
     </Modal>;
-    return <Modal title={mode === 'restore' ? 'Restore wallet' : mode === 'unlock' ? 'Unlock wallet' : 'Create wallet'} close={close}>
+    return <Modal title={mode === 'restore' ? 'Restore wallet' : mode === 'unlock' ? 'Unlock wallet' : 'Create wallet'} close={() => { if (!busy) close(); }}>
         <form className="modal-form" onSubmit={submit}>
             <p className="muted">{mode === 'unlock' ? short(stored?.address) : 'Falcon‑512 signs transactions in your browser.'}</p>
             {mode === 'restore' && <label>Backup file<input name="backup" type="file" accept=".json,application/json" required/></label>}
@@ -238,13 +255,13 @@ function AccountDialog({ wallet, config, balances, onWallet, close, perform, ref
             {mode === 'create' && <label>Confirm password<input name="repeat" type="password" autoComplete="new-password" required/></label>}
             {error && <p className="error" role="alert">{error}</p>}
             <button type="submit" className="primary" disabled={busy}>{busy ? 'Working…' : mode === 'unlock' ? 'Unlock' : mode === 'restore' ? 'Restore' : 'Create Falcon wallet'} <ArrowRight size={17}/></button>
-            <button type="button" className="text-button" onClick={() => { setError(''); setMode(mode === 'restore' ? (stored ? 'unlock' : 'create') : 'restore'); }}>{mode === 'restore' ? 'Back' : 'Restore from file'}</button>
+            <button type="button" className="text-button" disabled={busy} onClick={() => { setError(''); setMode(mode === 'restore' ? (stored ? 'unlock' : 'create') : 'restore'); }}>{mode === 'restore' ? 'Back' : 'Restore from file'}</button>
         </form>
     </Modal>;
 }
 
 function LaunchCoinForm({ back, submit, busy, ready, pending, warning }) {
-    const [image, setImage] = useState(null);
+    const [image, setImage] = useState(pending?.data.image ?? null);
     const [preparing, setPreparing] = useState(false);
     const [error, setError] = useState('');
     const selection = useRef(0);
@@ -274,9 +291,9 @@ function LaunchCoinForm({ back, submit, busy, ready, pending, warning }) {
         <a className="bracket" href="/" onClick={back}>Go back</a>
         <h1 id="create-title">Create a coin</h1>
         <form className="modal-form launch-form" onSubmit={event => { if (preparing || error) event.preventDefault(); else submit(event, image); }}>
-            <label>Name<input name="name" placeholder="Coin name" minLength={2} maxLength={28} required/></label>
-            <label>Ticker<input name="symbol" placeholder="Ticker symbol" minLength={2} maxLength={8} required/></label>
-            <label>Description <textarea name="description" placeholder="Tell people what your coin is about" maxLength={DESCRIPTION_LIMIT} rows={4}/></label>
+            <label>Name<input name="name" placeholder="Coin name" minLength={2} maxLength={28} defaultValue={pending?.data.name} required/></label>
+            <label>Ticker<input name="symbol" placeholder="Ticker symbol" minLength={2} maxLength={8} defaultValue={pending?.data.symbol} required/></label>
+            <label>Description <textarea name="description" placeholder="Tell people what your coin is about" maxLength={DESCRIPTION_LIMIT} defaultValue={pending?.data.description} rows={4}/></label>
             <div className="coin-upload">
                 <span className="field-title">Image</span>
                 <label className="upload-zone" onDragOver={event => event.preventDefault()} onDrop={event => {
@@ -291,12 +308,13 @@ function LaunchCoinForm({ back, submit, busy, ready, pending, warning }) {
                 {(image || error) && <button className="text-button" type="button" onClick={removeImage} disabled={busy}>Remove image</button>}
             </div>
             <details className="launch-options"><summary>Show more options <ChevronDown size={15}/></summary><div>
-                {coinLinkFields.map(({ key, label, placeholder }) => <label key={key}>{label}<input type="text" inputMode="url" name={key} placeholder={placeholder} maxLength={200}/></label>)}
+                {coinLinkFields.map(({ key, label, placeholder }) => <label key={key}>{label}<input type="text" inputMode="url" name={key} placeholder={placeholder} maxLength={200} defaultValue={pending?.data.links[key]}/></label>)}
             </div></details>
-            <div className="launch-cost"><span>Launchpad fee</span><strong>1 QTA</strong></div>
-            <p className="muted small">Network fees and account rent also apply.</p>
+            {pending ? <p className="muted small">Resume the saved launch for {short(pending.address)}. Your details and image are saved in this browser.</p> :
+                <><div className="launch-cost"><span>Launchpad fee</span><strong>1 QTA</strong></div>
+                <p className="muted small">Network fees and account rent also apply.</p></>}
             {(warning || error) && <p className="error" role="alert">{warning || error}</p>}
-            <button type="submit" className="primary" disabled={!ready || busy || preparing || Boolean(error)}>{busy ? 'Submitting…' : pending ? 'Publish coin details' : 'Create coin'} <ArrowRight size={17}/></button>
+            <button type="submit" className="primary" disabled={!ready || busy || preparing || Boolean(error)}>{busy ? 'Submitting…' : pending?.signature ? 'Publish coin details' : pending ? 'Resume coin launch' : 'Create coin'} <ArrowRight size={17}/></button>
         </form>
     </section>;
 }
@@ -317,7 +335,7 @@ function quoteFor(market, pool, side, input) {
         }
         const amount = atoms(input, 6);
         const after = side === 'buy' ? sold + amount : sold - amount;
-        if (after > CAP || after < 0n) throw new Error('This amount exceeds the available curve inventory.');
+        if (after > CAP || after < 0n) return { amount, error: 'This amount exceeds the available curve inventory.' };
         const price = side === 'buy' ? reserveAt(after) - reserveAt(sold) : reserveAt(sold) - reserveAt(after);
         return { amount, pay: side === 'buy' ? price : amount, get: side === 'buy' ? amount : price,
             limit: side === 'buy' ? (price * 101n + 99n) / 100n : price * 99n / 100n, fee, inputUnit: side === 'buy' ? QTA : TOK, outputUnit: side === 'buy' ? TOK : QTA };
@@ -334,62 +352,113 @@ function App() {
     const [route, setRoute] = useState(routeFromUrl);
     const [connected, setConnected] = useState(false);
     const [wallet, setWallet] = useState(null);
-    const [balances, setBalances] = useState({ native: 0n, wrapped: 0n, tokens: 0n });
+    const [walletSnapshot, setWalletSnapshot] = useState(null);
     const [poolSnapshot, setPool] = useState(null);
     const [side, setSide] = useState('buy');
     const [input, setInput] = useState('');
     const [modal, setModal] = useState(null);
+    const [walletNext, setWalletNext] = useState(null);
+    const [sendDraft, setSendDraft] = useState({ recipient: '', amount: '' });
+    const [boardControls, setBoardControls] = useState({ search: '', filter: 'all', sort: 'raised' });
     const [pendingLaunch, setPendingLaunch] = useState(null);
+    const [pendingReview, setPendingReview] = useState(null);
     const [review, setReview] = useState(null);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState(null);
     const [warning, setWarning] = useState('');
     const [historySnapshot, setHistory] = useState(null);
     const [chartMode, setChartMode] = useState('price');
+    const [connectionError, setConnectionError] = useState('');
+    const refreshVersion = useRef(0);
+    const submitting = useRef(false);
 
     const active = route.create || route.bridge ? null : route.market;
     const market = markets.find(item => item.curve === active);
+    const snapshot = wallet && walletSnapshot?.wallet === wallet.address ? walletSnapshot : null;
+    const balanceReady = Boolean(snapshot && (!market || snapshot.mint === market.mint));
+    const balances = snapshot ? { ...snapshot.balances, tokens: balanceReady ? snapshot.balances.tokens : 0n } : emptyBalances;
     const historyData = historySnapshot?.curve === active ? historySnapshot : null;
     const pool = poolSnapshot?.mint === market?.mint ? poolSnapshot?.data : null;
     const label = identity(market);
     const sold = BigInt(market?.sold ?? 0n);
     const percent = Number(sold * 1000n / CAP) / 10;
     const quote = quoteFor(market, pool, side, input);
+    const nativeRequired = quote && !quote.error ? market.pool
+        ? side === 'buy' ? quote.pay : 0n
+        : fee + (side === 'buy' ? quote.limit : 0n) : 0n;
+    const holdingError = wallet && balanceReady && side === 'sell' && quote?.amount > balances.tokens
+        ? `Your wallet holds only ${exact(balances.tokens, TOK)} ${label.symbol}.` : '';
+    const tradeError = holdingError || quote?.error || (wallet && balanceReady && nativeRequired > 0n && balances.native <= nativeRequired &&
+        `You need more than ${exact(nativeRequired)} QTA to cover this trade and its network fees.`);
     const display = `${label.symbol} / QTA`;
     const entry = storedVault();
-    const walletTitle = !entry ? 'Create wallet' : !wallet ? 'Open wallet' : `${format(balances.native)} QTA`;
+    const walletTitle = !entry ? 'Create wallet' : !wallet ? 'Open wallet' : !snapshot ? 'Wallet' : `${format(balances.native)} QTA`;
     const amountUnit = side === 'buy' && market?.pool ? 'QTA' : label.symbol;
     const curveComplete = Boolean(market && sold === CAP && !market.pool);
+    const migrationError = curveComplete && wallet && balanceReady && balances.native <= fee + MIGRATION_RENT_BUDGET
+        ? 'You need more than 1.1 QTA to cover graduation fees, rent, and the network fee.' : '';
 
     async function refresh(nextApp = app, nextWallet = wallet, nextMarket = market) {
         if (!nextApp) return;
+        const version = ++refreshVersion.current;
         const [rows, labels, health] = await Promise.all([nextApp.markets(), api('/api/labels'), nextApp.rpc.request('getHealth')]);
+        if (version !== refreshVersion.current) return;
         const ordered = rows.map(row => ({ ...row, label: labels[row.curve] })).sort((a, b) => Number(Boolean(a.pool)) - Number(Boolean(b.pool)) || a.mint.localeCompare(b.mint));
         setMarkets(ordered); setReady(true); setConnected(health === 'ok');
         const target = ordered.find(row => row.curve === nextMarket?.curve);
-        if (nextWallet) setBalances(await nextApp.walletBalances(key(nextWallet.address), target ? key(target.mint) : undefined));
-        setPool(target?.pool ? { mint: target.mint, data: await nextApp.poolBalances(key(target.mint)) } : null);
+        const [balanceData, poolData] = await Promise.all([
+            nextWallet ? nextApp.walletBalances(key(nextWallet.address), target ? key(target.mint) : undefined) : null,
+            target?.pool ? nextApp.poolBalances(key(target.mint)) : null,
+        ]);
+        if (version !== refreshVersion.current) return;
+        setWalletSnapshot(balanceData ? { wallet: nextWallet.address, mint: target?.mint, balances: balanceData } : null);
+        setPool(poolData ? { mint: target.mint, data: poolData } : null);
+        setConnectionError('');
     }
 
     useEffect(() => {
         let cancelled = false;
-        (async () => {
+        let timer;
+        const connect = async () => {
             try {
                 const settings = await api('/api/config');
                 const client = await connectLaunchpad(settings, `${location.origin}/rpc`);
-                if (!cancelled) { setConfig(settings); setApp(client); }
-            } catch (err) { if (!cancelled) setWarning(prettyError(err)); }
-        })();
-        return () => { cancelled = true; };
+                if (!cancelled) {
+                    setPendingLaunch(savedState(localStorage, launchSlot(settings.genesis)));
+                    const saved = savedState(sessionStorage, reviewSlot(settings.genesis));
+                    try {
+                        if (saved?.prepared?.wire) {
+                            saved.prepared.wire = Uint8Array.from(atob(saved.prepared.wire), char => char.charCodeAt(0));
+                            setPendingReview(saved);
+                        }
+                    } catch { setPendingReview(null); }
+                    setConfig(settings); setApp(client); setConnectionError('');
+                }
+            } catch {
+                if (!cancelled) {
+                    setConnectionError('Waiting for Quantana. Reconnecting automatically…');
+                    timer = setTimeout(connect, 2000);
+                }
+            }
+        };
+        connect();
+        return () => { cancelled = true; clearTimeout(timer); };
     }, []);
 
     useEffect(() => {
         if (!app) return;
-        const update = () => refresh().catch(err => { setWarning(prettyError(err)); setConnected(false); });
+        const update = () => refreshWalletData();
         update();
         const timer = setInterval(update, 8000);
         return () => clearInterval(timer);
     }, [app, wallet, market?.curve]);
+
+    function refreshWalletData() {
+        return refresh().catch(() => {
+            setConnectionError('Market and wallet data could not refresh. Retrying automatically…');
+            setConnected(false);
+        });
+    }
 
     useEffect(() => {
         const onNavigate = () => {
@@ -439,14 +508,33 @@ function App() {
         setMessage({ signature, title });
     }
 
-    function requireWallet() {
-        if (!wallet) { setModal('wallet'); return false; }
+    function requireWallet(next = null) {
+        if (!wallet) { setWalletNext(next); setModal('wallet'); return false; }
         return true;
+    }
+
+    function savePendingReview(next) {
+        setPendingReview(next);
+        const slot = reviewSlot(config.genesis);
+        try {
+            if (next) {
+                const { wire, ...rest } = next.prepared;
+                const data = { ...next, instructions: undefined, prepared: { ...rest, wire: btoa(String.fromCharCode(...wire)) } };
+                sessionStorage.setItem(slot, JSON.stringify(data));
+            } else {
+                sessionStorage.removeItem(slot);
+            }
+        } catch { /* The signed transaction remains available in this tab's memory. */ }
+    }
+
+    function showPending() {
+        setReview(pendingReview);
     }
 
     function startReview(event) {
         event.preventDefault();
-        if (!requireWallet() || !quote || quote.error || !market) return;
+        if (pendingReview) { showPending(); return; }
+        if (!requireWallet() || !quote || tradeError || !market || !balanceReady) return;
         const { amount, limit } = quote;
         const user = key(wallet.address);
         const instructions = market.pool ? app.swapIxs(user, key(market.mint), side, amount, limit) : app.tradeIxs(user, key(market.curve), side, amount, limit);
@@ -456,19 +544,32 @@ function App() {
             rows: [['Market', display], ['You pay', `${exact(quote.pay, quote.inputUnit)} ${inName}`],
                 ['Estimated receive', `${exact(quote.get, quote.outputUnit)} ${outName}`],
                 [side === 'buy' && !market.pool ? 'Maximum price' : 'Minimum received', `${exact(quote.limit, side === 'buy' && !market.pool ? QTA : quote.outputUnit)} ${side === 'buy' && !market.pool ? 'QTA' : outName}`],
-                ...(market.pool ? [] : [['Launchpad fee', '1 QTA']])] });
+                ...(market.pool ? [] : [['Launchpad fee', '1 QTA'],
+                    [side === 'buy' ? 'Maximum total before network fees' : 'Estimated after launchpad fee',
+                        `${side === 'buy' ? exact(quote.limit + fee) : signedAmount(quote.get - fee)} QTA`]])] });
     }
 
     async function submitReview() {
-        if (!review || !wallet || busy) return;
+        if (!review || (!wallet && !review.prepared) || submitting.current) return;
+        submitting.current = true;
         setBusy(true); setWarning('');
+        let prepared = review.prepared;
         try {
-            const signature = await app.send(wallet, review.instructions);
+            prepared ??= await app.prepare(wallet, review.instructions);
+            savePendingReview({ ...review, prepared });
+            const signature = await app.submit(prepared, Boolean(review.prepared));
             done(signature, review.success ?? 'Transaction confirmed');
+            if (review.transfer) setSendDraft({ recipient: '', amount: '' });
+            savePendingReview(null);
             setReview(null); setInput('');
-            await refresh();
-        } catch (err) { setReview(prev => ({ ...prev, error: prettyError(err) })); }
-        finally { setBusy(false); }
+            refreshWalletData();
+        } catch (err) {
+            const pending = prepared && !err.mayResign;
+            if (!pending) savePendingReview(null);
+            setReview(prev => ({ ...prev, prepared: pending ? prepared : null,
+                error: pending ? 'Confirmation is pending. Check the same transaction before sending again.' : prettyError(err),
+                finished: !pending && !prev.instructions }));
+        } finally { submitting.current = false; setBusy(false); }
     }
 
     async function createMarket(event, image) {
@@ -482,36 +583,57 @@ function App() {
             setWarning('Check the name and ticker.'); return;
         }
         setBusy(true); setWarning('');
-        let address = pendingLaunch?.address;
+        let draft = pendingLaunch;
+        const saveDraft = value => {
+            localStorage.setItem(launchSlot(config.genesis), JSON.stringify(value));
+            setPendingLaunch(value);
+        };
         try {
             const links = coinLinks(Object.fromEntries(coinLinkFields.map(({ key }) => [key, String(values.get(key)).trim()])));
-            if (!address) {
-                const { curve, instruction } = app.launchIx(key(wallet.address), crypto.getRandomValues(new BigUint64Array(1))[0]);
+            if (draft && draft.owner !== wallet.address) throw new Error('Open the Falcon wallet that started this launch.');
+            const nonce = draft ? BigInt(draft.nonce) : crypto.getRandomValues(new BigUint64Array(1))[0];
+            const { curve, instruction } = app.launchIx(key(wallet.address), nonce);
+            if (draft && draft.address !== curve.toBase58()) throw new Error('The saved launch address does not match.');
+            draft = { ...draft, nonce: nonce.toString(), address: curve.toBase58(), owner: wallet.address,
+                data: { name, symbol, description, links, image } };
+            saveDraft(draft);
+            const launched = pendingLaunch ? await app.status(curve).catch(error => {
+                if (error.message !== 'Invalid curve account') throw error;
+                return null;
+            }) : null;
+            if (!launched) {
                 const signature = await app.send(wallet, [instruction]);
-                address = curve.toBase58();
-                setPendingLaunch({ address, signature });
+                draft = { ...draft, signature };
+                saveDraft(draft);
                 done(signature, 'Coin launched');
             }
             const upload = image && { hash: image.hash, type: image.type, data: image.data };
-            const fields = labelScope(config.genesis, address, name, symbol, description, upload?.hash ?? '', links);
-            await api('/api/labels', { curve: address, name, symbol, description, image: upload, links, ...authorize(wallet, fields) });
+            const fields = labelScope(config.genesis, draft.address, name, symbol, description, upload?.hash ?? '', links);
+            await api('/api/labels', { curve: draft.address, name, symbol, description, image: upload, links, ...authorize(wallet, fields) });
+            localStorage.removeItem(launchSlot(config.genesis));
             setPendingLaunch(null); setInput(''); setModal(null);
-            setMarket({ curve: address });
-            await refresh(app, wallet, { curve: address });
+            setMarket({ curve: draft.address });
+            refresh(app, wallet, { curve: draft.address }).catch(() => setConnectionError('Coin published. Waiting for market data to refresh…'));
         } catch (err) {
-            setWarning(address ? `Coin launched. ${prettyError(err)}` : prettyError(err));
+            setWarning(draft?.signature ? `Coin launched. ${prettyError(err)}` : prettyError(err));
         } finally { setBusy(false); }
     }
 
     function transfer(event) {
         event.preventDefault();
+        if (pendingReview) { setModal(null); showPending(); return; }
         const data = new FormData(event.currentTarget);
         try {
             const amount = atoms(data.get('amount'), 9);
-            const recipient = key(String(data.get('recipient')).trim());
+            let recipient;
+            try { recipient = key(String(data.get('recipient')).trim()); }
+            catch { throw new Error('Enter a valid Quantana recipient address.'); }
             if (recipient.toBase58() === wallet.address || recipient.equals(PublicKey.default)) throw new Error('Enter a different recipient address.');
+            if (!snapshot) throw new Error('Wait for your wallet balance to load.');
+            if (amount >= balances.native) throw new Error('Leave enough QTA to pay the network fee.');
+            setWarning('');
             setModal(null);
-            setReview({ title: 'Send QTA', rows: [['Recipient', recipient.toBase58()], ['Amount', `${exact(amount)} QTA`]],
+            setReview({ title: 'Review transfer', transfer: true, draft: sendDraft, rows: [['Recipient', recipient.toBase58()], ['Amount', `${exact(amount)} QTA`]],
                 instructions: [SystemProgram.transfer({ fromPubkey: key(wallet.address), toPubkey: recipient, lamports: amount })] });
         } catch (err) { setWarning(prettyError(err)); }
     }
@@ -522,17 +644,20 @@ function App() {
             <nav aria-label="Main navigation">
                 <a className="bracket" aria-current={!active && !route.create && !route.bridge ? 'page' : undefined} href="/" onClick={follow}>Board</a>
                 <a className="bracket" aria-current={route.bridge ? 'page' : undefined} href="/bridge" onClick={follow}>Bridge</a>
-                <button type="button" className="bracket" onClick={() => { if (requireWallet()) setModal('send'); }}>Send QTA</button>
+                <button type="button" className="bracket" onClick={() => { if (requireWallet('send')) { setWarning(''); setModal('send'); } }}>Send QTA</button>
             </nav>
-            <div className="top-actions"><span className="network"><i className={connected ? 'online' : ''}/>{connected ? 'Local testnet' : 'Connecting'}</span><button type="button" className="wallet-button" onClick={() => setModal('wallet')}><WalletIcon size={15}/>{walletTitle}</button></div>
+            <div className="top-actions"><span className="network"><i className={connected ? 'online' : ''}/>{connected ? 'Local testnet' : 'Connecting'}</span><button type="button" className="wallet-button" disabled={!config} onClick={() => { setWalletNext(null); setModal('wallet'); }}><WalletIcon size={15}/>{walletTitle}</button></div>
         </div></header>
         <main className="wrap">
+            {connectionError && <p className="alert-bar" role="status">{connectionError}</p>}
+            {pendingReview && !review && <div className="alert-bar" role="status"><span>Transaction awaiting confirmation</span>
+                <button type="button" className="text-button" onClick={showPending}>Check pending transaction</button></div>}
             {warning && !modal && !route.create && <div className="alert-bar" role="alert">{warning}<button className="icon-btn" aria-label="Dismiss message" onClick={() => setWarning('')}><X size={16}/></button></div>}
             {route.bridge ? config ? <Bridge app={app} api={api} atoms={atoms} balance={balances.native} genesis={config.genesis} wallet={wallet}
-                openWallet={() => setModal('wallet')} refreshWallet={() => refresh().catch(err => setWarning(prettyError(err)))} prettyError={prettyError}/>
+                openWallet={() => requireWallet()} refreshWallet={refreshWalletData} prettyError={prettyError}/>
                 : <div className="empty"><h1>Bridge</h1><p>Connecting to Quantana…</p></div>
-                : route.create ? <LaunchCoinForm back={follow} busy={busy} ready={Boolean(app)} pending={pendingLaunch} warning={warning} submit={createMarket}/>
-                : !active ? <Board coins={markets} open={setMarket} ready={ready} create={follow}/>
+                : route.create ? <LaunchCoinForm key={pendingLaunch?.address ?? 'new'} back={follow} busy={busy} ready={Boolean(app)} pending={pendingLaunch} warning={warning} submit={createMarket}/>
+                : !active ? <Board coins={markets} open={setMarket} ready={ready} create={follow} controls={boardControls} onControls={setBoardControls}/>
                 : <>
             <div className="coin-breadcrumb"><a className="bracket" href="/" onClick={follow}>Go back</a>{market && <span>{display}</span>}</div>
             {market ? <div className="desk">
@@ -555,18 +680,29 @@ function App() {
                         <div className="amount-presets" aria-label="Quick amounts">
                             {(amountUnit === 'QTA' && market.pool && side === 'buy' ? ['0.1', '0.5', '1'] : ['1', '5', '10']).map(amount =>
                                 <button key={amount} type="button" disabled={busy || curveComplete} onClick={() => setInput(amount)}>{amount} {amountUnit}</button>)}
+                            {side === 'sell' && balanceReady && balances.tokens > 0n && <button type="button" disabled={busy || curveComplete} onClick={() => {
+                                const limit = !market.pool && balances.tokens > sold ? sold : balances.tokens;
+                                setInput(exact(limit, TOK).replaceAll(',', ''));
+                            }}>Max</button>}
+                            {side === 'buy' && !market.pool && !curveComplete && <button type="button" disabled={busy} onClick={() => setInput(exact(CAP - sold, TOK).replaceAll(',', ''))}>Remaining</button>}
                         </div>
                         <div className="quote-lines">
                             <div><span>{side === 'buy' && !market.pool ? 'Estimated cost' : 'Estimated receive'}</span><b>{quote && !quote.error ? `${format(side === 'buy' && !market.pool ? quote.pay : quote.get, side === 'buy' && !market.pool ? QTA : quote.outputUnit)} ${side === 'buy' && market.pool ? label.symbol : side === 'sell' && market.pool ? 'wQTA' : 'QTA'}` : '—'}</b></div>
                             <div><span>{market.pool ? 'Raydium fee' : 'Launchpad fee'}</span><b>{market.pool ? pool ? `${fmt.format(Number(pool.tradeFeeRate) / 10_000)}%` : '—' : '1 QTA'}</b></div>
                             <div><span>Wallet balance</span><b>{wallet ? side === 'sell' ? `${format(balances.tokens, TOK)} ${label.symbol}` : `${format(balances.native)} QTA` : '—'}</b></div>
                         </div>
-                        {quote?.error && <div className="error small" role="status">{quote.error}</div>}
-                        {curveComplete ? <button className="primary order-submit" type="button" onClick={() => {
-                            if (requireWallet()) setReview({ title: 'Graduate to Raydium', rows: [['Market', display], ['Starting liquidity', '500 tokens + 10 QTA'], ['Launchpad fee', '1 QTA']], instructions: app.migrateIxs(key(wallet.address), key(market.curve)) });
-                        }}>Migrate to Raydium <ArrowUpRight size={17}/></button> : <button className={`primary order-submit ${side === 'sell' ? 'sell' : ''}`} type={wallet ? 'submit' : 'button'} disabled={busy || Boolean(wallet && (!quote || quote.error))} onClick={wallet ? undefined : () => setModal('wallet')}>{wallet ? 'Review trade' : walletTitle}<ArrowRight size={17}/></button>}
+                        {tradeError && <div className="error small" role="status">{tradeError}</div>}
+                        {migrationError && <div className="error small" role="status">{migrationError}</div>}
+                        {curveComplete ? <button className="primary order-submit" type="button" disabled={busy || Boolean(wallet && (!balanceReady || migrationError))} onClick={() => {
+                            if (pendingReview) { showPending(); return; }
+                            if (requireWallet()) setReview({ title: 'Graduate to Raydium', rows: [['Market', display], ['Starting liquidity', '500 tokens + 10 QTA'],
+                                ['Launchpad fee', '1 QTA'], ['Account rent budget', `${exact(MIGRATION_RENT_BUDGET)} QTA`]], instructions: app.migrateIxs(key(wallet.address), key(market.curve)) });
+                        }}>Migrate to Raydium <ArrowUpRight size={17}/></button> : <button className={`primary order-submit ${side === 'sell' ? 'sell' : ''}`} type={wallet ? 'submit' : 'button'} disabled={busy || Boolean(wallet && (!quote || tradeError || !balanceReady))} onClick={wallet ? undefined : () => requireWallet()}>{wallet ? 'Review trade' : walletTitle}<ArrowRight size={17}/></button>}
                     </form>
-                    {wallet && balances.wrapped > 0n ? <button className="text-button unwrap" onClick={() => setReview({ title: 'Unwrap to native QTA', rows: [['Amount', `${format(balances.wrapped)} wQTA`]], instructions: [app.unwrapIx(key(wallet.address))] })}>Unwrap {format(balances.wrapped)} wQTA <ArrowUpRight size={14}/></button> : <div className="signer-note"><ShieldCheck size={15}/> Falcon‑512 · signed in the browser</div>}
+                    {wallet && balances.wrapped > 0n ? <button className="text-button unwrap" onClick={() => {
+                        if (pendingReview) { showPending(); return; }
+                        setReview({ title: 'Unwrap to native QTA', rows: [['Amount', `${exact(balances.wrapped)} wQTA`]], instructions: [app.unwrapIx(key(wallet.address))] });
+                    }}>Unwrap {format(balances.wrapped)} wQTA <ArrowUpRight size={14}/></button> : <div className="signer-note"><ShieldCheck size={15}/> Falcon‑512 · signed in the browser</div>}
                 </section>
                 <section className="panel coin-info" aria-label="Coin information">
                     <div className="coin-info-banner"><TokenMark market={market} size="info-mark"/><div><h2>{label.name}</h2><p className="mono">{label.symbol}</p><p className="card-creator" title={market.creator}>Created by {short(market.creator)}</p></div></div>
@@ -582,9 +718,40 @@ function App() {
             </>}
             <footer><span><CircleHelp size={15}/> Testnet · QTA has no market value</span><span className="mono">{config ? `Genesis ${short(config.genesis)}` : 'Quantana'}</span></footer>
         </main>
-        {modal === 'wallet' && config && <AccountDialog wallet={wallet} config={config} balances={balances} onWallet={setWallet} close={() => setModal(null)} perform={done} refresh={refresh}/>}
-        {modal === 'send' && <Modal title="Send QTA" close={() => { setModal(null); setWarning(''); }}><form className="modal-form" onSubmit={transfer}><label>Recipient address<input name="recipient" required autoComplete="off" placeholder="Quantana address"/></label><label>Amount QTA<input name="amount" inputMode="decimal" required placeholder="0.00"/></label>{warning && <p className="error" role="alert">{warning}</p>}<button className="primary" type="submit">Review transfer <ArrowRight size={17}/></button></form></Modal>}
-        {review && <Modal title={review.title} close={() => { if (!busy) setReview(null); }}><div className="modal-form"><dl className="review-rows">{review.rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl><p className="muted small">Network fees apply. New accounts may also require a rent deposit.</p>{review.error && <p className="error" role="alert">{review.error}</p>}<button className="primary" disabled={busy} onClick={submitReview}>{busy ? 'Confirming…' : 'Sign with Falcon‑512'} <ArrowRight size={17}/></button></div></Modal>}
+        {modal === 'wallet' && config && <AccountDialog wallet={wallet} config={config} balances={balances} balanceLoading={Boolean(wallet && !snapshot)}
+            onWallet={(next, created) => {
+                setWallet(next);
+                if (next && !created && walletNext === 'send') { setModal('send'); setWalletNext(null); }
+            }} close={() => { setModal(null); setWalletNext(null); }} perform={done} refresh={refreshWalletData}
+            continueToSend={walletNext === 'send' ? () => { setWalletNext(null); setModal('send'); } : null}/>}
+        {modal === 'send' && <Modal title="Send QTA" close={() => { setModal(null); setWarning(''); }}>
+            <form className="modal-form" onSubmit={transfer}>
+                <label>Recipient address<input name="recipient" value={sendDraft.recipient} onChange={event => setSendDraft({ ...sendDraft, recipient: event.target.value })} required autoComplete="off" placeholder="Quantana address"/></label>
+                <label>Amount QTA<input name="amount" value={sendDraft.amount} onChange={event => setSendDraft({ ...sendDraft, amount: event.target.value })} inputMode="decimal" required placeholder="0.00"/></label>
+                <p className="muted small">Available: {snapshot ? `${exact(balances.native)} QTA` : 'checking balance…'}</p>
+                {warning && <p className="error" role="alert">{warning}</p>}
+                <button className="primary" type="submit" disabled={!snapshot}>Review transfer <ArrowRight size={17}/></button>
+            </form>
+        </Modal>}
+        {review && <Modal key={review.title} title={review.title} close={() => {
+            if (busy) return;
+            if (review.transfer && !review.prepared && wallet) {
+                if (review.draft) setSendDraft(review.draft);
+                setModal('send');
+            }
+            setReview(null);
+        }}><div className="modal-form">
+            <dl className="review-rows">{review.rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+            <p className="muted small">Network fees apply. New accounts may also require a rent deposit.</p>
+            {review.error && <p className="error" role="alert">{review.error}</p>}
+            {!review.finished && <button className="primary" disabled={busy} onClick={submitReview}>{busy ? 'Confirming…' : review.prepared ? 'Check transaction' : 'Sign with Falcon‑512'} <ArrowRight size={17}/></button>}
+            {review.transfer && !review.prepared && <button className="text-button" type="button" disabled={busy} onClick={() => {
+                if (review.draft) setSendDraft(review.draft);
+                setReview(null);
+                if (wallet) setModal('send');
+                else requireWallet('send');
+            }}>Edit transfer</button>}
+        </div></Modal>}
         {message && <aside className="toast" role="status"><Check size={18}/><div><b>{message.title}</b><button title={message.signature} className="text-button" onClick={() => navigator.clipboard.writeText(message.signature)}>{short(message.signature)} <Copy size={12}/></button></div><button className="icon-btn" aria-label="Dismiss notification" onClick={() => setMessage(null)}><X size={16}/></button></aside>}
     </>;
 }

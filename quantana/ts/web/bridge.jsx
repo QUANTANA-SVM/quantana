@@ -68,10 +68,13 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
     const [error, setError] = useState('');
     const [routeError, setRouteError] = useState('');
     const amount = input ? (() => { try { return atoms(input, BRIDGE_DECIMALS); } catch { return 0n; } })() : 0n;
+    const recordRent = BigInt(route?.recordRentAtoms ?? 0);
+    // The local Quantana test cluster charges 5,000 atoms for one signature.
+    const spendable = balance > recordRent + 5_000n ? (balance - recordRent - 5_000n) / QTA_RATIO : 0n;
 
     const available = route ? source === 'solana'
         ? minimum(BRIDGE_CAP - BigInt(route.lockedAtoms), minimum(BRIDGE_CAP - BigInt(route.redeemableAtoms), BigInt(route.demoBalanceAtoms)))
-        : minimum(BigInt(route.lockedAtoms), minimum(BigInt(route.redeemableAtoms), balance / QTA_RATIO))
+        : minimum(BigInt(route.lockedAtoms), minimum(BigInt(route.redeemableAtoms), spendable))
         : 0n;
 
     function save(next) {
@@ -153,6 +156,10 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
             }
             save({ ...planned, sourceSignature: signature, stage: 'source-confirming' });
         } catch (err) {
+            if (!draft.record && draft.source === 'quantana' && err.mayResign) {
+                save(null);
+                setReview(false);
+            }
             setError(prettyError(err));
         } finally {
             setWorking(false);
@@ -200,7 +207,9 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                             </NetworkAsset>
                             <div className="bridge-available"><span>Available for this route</span><strong>{route && (source === 'solana' || wallet) ? `${display(available)} ${assetName[source]}` : '—'}</strong></div>
                             {input && !amount && <p className="error">Enter a positive amount with up to 6 decimal places.</p>}
-                            {amount > available && route && wallet && <p className="error">Amount exceeds the available balance or route reserve.</p>}
+                            {amount > available && route && wallet && <p className="error">{source === 'quantana' && amount > spendable
+                                ? 'Keep enough QTA to pay the network fee and the transfer record deposit.'
+                                : 'Amount exceeds the available balance or route reserve.'}</p>}
                             <button className="primary bridge-cta" disabled={wallet ? !canReview : !route || Boolean(routeError)}>{wallet ? 'Review transfer' : 'Open Falcon wallet'} <ArrowRight size={17}/></button>
                         </form>}
                 {(error || routeError) && <p className="error" role="alert">{error || routeError}</p>}
@@ -212,7 +221,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                     <div><dt>Test token</dt><dd>Token-2022</dd></div>
                     {route && <div><dt>Test mint</dt><dd><CopyValue value={route.mint} label="test mint"/></dd></div>}
                     <div><dt>Route capacity</dt><dd>{display(BRIDGE_CAP)} QTA</dd></div>
-                    <div><dt>Backed redemption</dt><dd>{route ? `${display(minimum(BigInt(route.lockedAtoms), BigInt(route.redeemableAtoms)))} QTA` : '—'}</dd></div>
+                    <div><dt>Available to redeem</dt><dd>{route ? `${display(minimum(BigInt(route.lockedAtoms), BigInt(route.redeemableAtoms)))} QTA` : '—'}</dd></div>
                 </dl>
                 <p>TEST uses a pre-funded demo wallet on Solana localnet. Each transfer waits for source finality before the relay releases the destination asset.</p>
                 <div className="bridge-auth"><ShieldCheck size={16}/><span>Quantana · Falcon‑512<br/>Solana localnet · Ed25519</span></div>

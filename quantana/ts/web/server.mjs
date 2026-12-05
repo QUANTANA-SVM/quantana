@@ -118,7 +118,7 @@ function serializeBridge(work) {
     return next;
 }
 
-const methods = new Set(['getGenesisHash', 'getHealth', 'getAccountInfo', 'getMultipleAccounts', 'getBalance',
+const methods = new Set(['getGenesisHash', 'getHealth', 'getAccountInfo', 'getMultipleAccounts', 'getBalance', 'getBlockHeight',
     'getLatestBlockhash', 'getSignatureStatuses', 'getProgramAccounts', 'sendTransaction', 'simulateTransaction']);
 const mime = { png: 'image/png', webp: 'image/webp', txt: 'text/plain; charset=utf-8', html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', woff: 'font/woff' };
 
@@ -234,17 +234,44 @@ createServer(async (req, res) => {
             const input = await body(req);
             verify(input, faucetScope(genesis, input.address));
             const result = await serialized(async () => {
-                if (claims.has(input.address)) throw new RequestError(409, 'This wallet already claimed test QTA.');
-                const balance = BigInt(await app.chain.getBalance(new PublicKey(faucet.address)));
-                if (balance < drip + 5_000n) throw new RequestError(503, 'The test faucet has run out.');
-                claims.set(input.address, { requested: new Date().toISOString() });
-                await save(claimsPath, claims);
-                const signature = await app.send(faucet, [SystemProgram.transfer({
-                    fromPubkey: new PublicKey(faucet.address), toPubkey: new PublicKey(input.address), lamports: drip,
-                })]);
-                claims.set(input.address, { ...claims.get(input.address), signature });
-                await save(claimsPath, claims);
-                return { signature, atoms: drip.toString() };
+                const prior = claims.get(input.address);
+                if (prior?.signature && !prior.wire) return { signature: prior.signature, atoms: drip.toString(), alreadyClaimed: true };
+                if (prior && !prior.wire) throw new RequestError(409, 'This wallet already has a faucet request. Check the wallet balance.');
+                const persist = async record => {
+                    const next = new Map(claims);
+                    if (record) next.set(input.address, record);
+                    else next.delete(input.address);
+                    await save(claimsPath, next);
+                    if (record) claims.set(input.address, record);
+                    else claims.delete(input.address);
+                };
+                let prepared;
+                let requested;
+                if (prior) {
+                    prepared = { ...prior, wire: Buffer.from(prior.wire, 'base64') };
+                    requested = prior.requested;
+                } else {
+                    const payer = new PublicKey(faucet.address);
+                    const balance = BigInt(await app.chain.getBalance(payer));
+                    const rent = BigInt(await app.chain.getMinimumBalanceForRentExemption(0));
+                    if (balance < drip + rent + 5_000n) throw new RequestError(503, 'The test faucet has run out. Try again after it is refilled.');
+                    prepared = await app.prepare(faucet, [SystemProgram.transfer({
+                        fromPubkey: payer, toPubkey: new PublicKey(input.address), lamports: drip,
+                    })]);
+                    requested = new Date().toISOString();
+                    await persist({ ...prepared, requested, wire: Buffer.from(prepared.wire).toString('base64') });
+                }
+                try {
+                    const signature = await app.submit(prepared, Boolean(prior));
+                    await persist({ requested, signature });
+                    return { signature, atoms: drip.toString() };
+                } catch (error) {
+                    if (error.mayResign) {
+                        await persist(null);
+                        throw new RequestError(503, 'The faucet transfer did not go through. You can try again.');
+                    }
+                    throw new RequestError(503, 'The faucet is checking your previous request. Try again to see its status.');
+                }
             });
             return sendJson(res, 200, result);
         }

@@ -1,7 +1,7 @@
 // The create → featured coin → search → card grid flow adapts Home.jsx from
 // bharathbabu3017/pump-fun-clone-evm (eb2684db482d28bb9b5d865f316fb6234e642655).
 // See BOARD-LICENSE for the upstream MIT notice. Coin data and artwork are local to Quantana.
-import React, { useState } from 'react';
+import React from 'react';
 import { ArrowUpRight, Crown, Search } from 'lucide-react';
 import { CAP, QTA } from '../launchpad-client.mjs';
 
@@ -38,10 +38,8 @@ function CoinLink({ coin, className, children, open }) {
     }}>{children}</a>;
 }
 
-export function Board({ coins, open, create, ready }) {
-    const [search, setSearch] = useState('');
-    const [filter, setFilter] = useState('all');
-    const [sort, setSort] = useState('raised');
+export function Board({ coins, open, create, ready, controls, onControls }) {
+    const { search, filter, sort } = controls;
     const leader = coins.filter(coin => !coin.pool).sort((a, b) => Number(raised(b) - raised(a)) || a.mint.localeCompare(b.mint))[0];
     const needle = search.trim().toLowerCase();
     const visible = coins.filter(coin => {
@@ -69,14 +67,14 @@ export function Board({ coins, open, create, ready }) {
             </CoinLink>
         </section>}
         <form className="board-search" role="search" onSubmit={event => event.preventDefault()}>
-            <label className="search"><Search size={16} aria-hidden="true"/><input type="search" aria-label="Search coins" placeholder="Search by name, ticker or mint" value={search} onChange={event => setSearch(event.target.value)}/></label>
+            <label className="search"><Search size={16} aria-hidden="true"/><input type="search" aria-label="Search coins" placeholder="Search by name, ticker or mint" value={search} onChange={event => onControls({ ...controls, search: event.target.value })}/></label>
         </form>
         <section className="board-list" aria-labelledby="board-title">
             <div className="board-controls">
                 <h2 id="board-title">Coin board</h2>
                 <div className="filters" aria-label="Filter by market stage">{[['all','All coins'],['curve','On curve'],['pool','Raydium']].map(([value, name]) =>
-                    <button key={value} type="button" className={filter === value ? 'on' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>{name}</button>)}</div>
-                <label className="board-sort">Sort by <select aria-label="Sort coins" value={sort} onChange={event => setSort(event.target.value)}><option value="raised">Most raised</option><option value="name">Name A–Z</option></select></label>
+                    <button key={value} type="button" className={filter === value ? 'on' : ''} aria-pressed={filter === value} onClick={() => onControls({ ...controls, filter: value })}>{name}</button>)}</div>
+                <label className="board-sort">Sort by <select aria-label="Sort coins" value={sort} onChange={event => onControls({ ...controls, sort: event.target.value })}><option value="raised">Most raised</option><option value="name">Name A–Z</option></select></label>
             </div>
             {visible.length > 0 ? <div className="coin-grid">
                 {visible.map(coin => <CoinLink key={coin.curve} coin={coin} open={open} className="coin-card">

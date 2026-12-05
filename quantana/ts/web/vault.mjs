@@ -67,7 +67,9 @@ export async function unlockVault(record, password) {
 
 export async function restoreVault(file, password) {
     if (file.size > 24_000) throw new Error('The backup file is too large.');
-    const record = JSON.parse(await file.text());
+    let record;
+    try { record = JSON.parse(await file.text()); }
+    catch { throw new Error('Backup file is not recognized.'); }
     const wallet = await unlockVault(record, password);
     const current = storedVault();
     if (current && current.address !== wallet.address) {
