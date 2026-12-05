@@ -25,7 +25,9 @@ docker compose -f quantana/local/compose.yaml up --build -d
 docker compose -f quantana/local/compose.yaml ps
 ```
 
-Compose публикует RPC и WebSocket на loopback хоста. Именованный том хранит леджер между запусками. Нативный CLI можно использовать с контейнерным RPC или запускать через `docker compose -f quantana/local/compose.yaml exec quantana quantana`. Для файлов кошельков внутри контейнера используйте путь под `/state`.
+Compose публикует RPC и WebSocket на loopback хоста. Порты хоста можно изменить переменными `QTA_DOCKER_RPC_PORT` и `QTA_DOCKER_WS_PORT`. Именованный том хранит леджер между запусками. Нативный CLI можно использовать с контейнерным RPC или запускать через `docker compose -f quantana/local/compose.yaml exec quantana quantana`. Для файлов кошельков внутри контейнера используйте путь под `/state`.
+
+Agave 4.4.2 под Linux требует доступ к `io_uring`. Compose применяет `seccomp=unconfined` только к демонстрационному контейнеру, поскольку профиль Docker по умолчанию блокирует вызовы `io_uring`.
 
 ### Кошельки и перевод
 
@@ -98,7 +100,7 @@ QTA_AMM_WALLET="$PWD/quantana-state/assets/amm-admin.json" npm run demo --prefix
 | Компонент | Изменение |
 |---|---|
 | `perf` | Проверяет Ed25519 и Falcon на входе TPU |
-| `entry` | Применяет общий проверяющий код к проводимым и воспроизводимым записям |
+| `entry` | Проверяет подписи в записях при воспроизведении леджера |
 | `runtime` | Применяет общий проверяющий код при полной проверке Bank |
 | `runtime-transaction` | Вычисляет канонический хеш для банковского пути и RPC |
 | `rpc` | Проверяет бинарное сообщение в `sendTransaction` и `simulateTransaction` |
