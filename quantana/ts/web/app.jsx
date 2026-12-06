@@ -15,6 +15,7 @@ import { downloadVault, makeVault, restoreVault, storedVault, unlockVault } from
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/geist-mono/wght.css';
 import './app.css';
+import './landing-motion.css';
 
 const TOK = 1_000_000n;
 const fee = QTA;

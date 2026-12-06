@@ -4,7 +4,7 @@ Open `http://127.0.0.1:4173/` on the computer running Quantana, or open [the hos
 
 Open `/board` for live coin artwork, King of the Hill, search, and filters. Use `/create` to launch a coin. Existing `/?market=<curve address>` links open their coin pages.
 
-The home and launchpad share the palette, typography, and controls from the [Raycast reference](https://styles.refero.design/style/3b6a17f0-3bdf-418c-a95e-0b89e5a8b2f8). The hero uses a static frame from the Raycast artwork, included with the requested design reproduction permission. Inter and Geist Mono are bundled through Fontsource.
+The home and launchpad share the palette, typography, and controls from the [Raycast reference](https://styles.refero.design/style/3b6a17f0-3bdf-418c-a95e-0b89e5a8b2f8). The hero plays a short capture of the original Raycast light animation, included with the requested design reproduction permission. The motion effects respect reduced-motion preferences, and the hero uses a still image in reduced-motion or data saver mode. The protocol cards demonstrate Falcon proof sizes, SVM capabilities, and validator voting with staggered entry and hover feedback. Inter and Geist Mono are bundled through Fontsource.
 
 The board, coin page, and creation form retain their existing layouts and Quantana wallet integration.
 
