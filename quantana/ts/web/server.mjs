@@ -125,13 +125,16 @@ function verify(input, fields) {
     if (!valid) throw new RequestError(403, 'Falcon-512 signature verification failed.');
 }
 
-const bridge = bridgeService({ genesis, verify });
 let bridgeWrites = Promise.resolve();
 function serializeBridge(work) {
     const next = bridgeWrites.then(work);
     bridgeWrites = next.catch(() => {});
     return next;
 }
+const bridge = bridgeService({
+    genesis, verify, serialize: serializeBridge,
+    state: process.env.QTA_CUSTODY_BRIDGE_DIR ?? join(root, 'quantana-state/custody-bridge'),
+});
 
 const methods = new Set(['getGenesisHash', 'getHealth', 'getAccountInfo', 'getMultipleAccounts', 'getBalance', 'getBlockHeight',
     'getLatestBlockhash', 'getSignatureStatuses', 'getProgramAccounts', 'sendTransaction', 'simulateTransaction']);
@@ -175,10 +178,11 @@ createServer(async (req, res) => {
         }
         if (req.method === 'GET' && pathname === '/api/labels') return sendJson(res, 200, Object.fromEntries(labels));
         if (req.method === 'GET' && pathname === '/api/bridge') return sendJson(res, 200, await bridge.status());
-        if (req.method === 'POST' && ['/api/bridge/lock-solana', '/api/bridge/settle'].includes(pathname)) {
+        if (req.method === 'POST' && ['/api/bridge/lock-solana', '/api/bridge/lock-quantana', '/api/bridge/settle'].includes(pathname)) {
             const input = await body(req);
-            const action = pathname.endsWith('/settle') ? bridge.settle : bridge.lockSolana;
-            return sendJson(res, 200, await serializeBridge(() => action(input)));
+            if (pathname.endsWith('/settle')) return sendJson(res, 200, await bridge.settle(input));
+            const lock = pathname.endsWith('/lock-solana') ? bridge.lockSolana : bridge.lockQuantana;
+            return sendJson(res, 200, await serializeBridge(() => lock(input)));
         }
         if (req.method === 'GET' && pathname === '/api/trades') {
             let curve;

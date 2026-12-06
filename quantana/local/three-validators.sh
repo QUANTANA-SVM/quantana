@@ -29,6 +29,14 @@ $(cat "$state/recipient.pubkey"):
   data: "~"
   executable: false
 YAML
+    accounts=("$state/primordial.yaml")
+    if [[ -n ${QTA_GENESIS_ACCOUNTS:-} ]]; then
+        accounts+=("$QTA_GENESIS_ACCOUNTS")
+    fi
+    account_args=()
+    for file in "${accounts[@]}"; do
+        account_args+=(--primordial-accounts-file "$file")
+    done
     {
         printf 'validator_accounts:\n'
         for node in 2 3; do
@@ -52,10 +60,10 @@ YAML
     upgradeable=BPFLoaderUpgradeab1e11111111111111111111111
     legacy=BPFLoader2111111111111111111111111111111111
     bootstrap="$state/node-1"
-    "$bin/solana-genesis" --ledger "$bootstrap/ledger" --cluster-type development \
+    genesis_args=(--cluster-type development \
         --slots-per-epoch 8192 --hashes-per-tick sleep --inflation none \
         --faucet-pubkey "$(cat "$state/payer.pubkey")" --faucet-lamports 100000000000 \
-        --primordial-accounts-file "$state/primordial.yaml" \
+        "${account_args[@]}" \
         --validator-accounts-file "$state/validators.yaml" \
         --bootstrap-validator "$bootstrap/identity.json" "$bootstrap/vote.json" "$bootstrap/stake.json" \
         --bootstrap-validator-bls-pubkey "$(cat "$bootstrap/bls.pubkey")" \
@@ -66,8 +74,39 @@ YAML
         --upgradeable-program Stake11111111111111111111111111111111111111 "$upgradeable" "$programs/core_bpf_stake-5.1.0.so" none \
         --upgradeable-program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA "$upgradeable" "$programs/spl_p_token-1.0.0.so" none \
         --upgradeable-program TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb "$upgradeable" "$programs/spl_token_2022-10.0.0.so" none \
-        --bpf-program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL "$legacy" "$programs/spl_associated_token_account-1.1.1.so" \
-        >"$state/genesis.txt"
+        --bpf-program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL "$legacy" "$programs/spl_associated_token_account-1.1.1.so")
+    genesis_args+=("$@")
+    if [[ -n ${QTA_GENESIS_TREASURY:-} ]]; then
+        local supply=1000000000000000000 baseline remainder
+        [[ $QTA_GENESIS_TREASURY =~ ^[1-9A-HJ-NP-Za-km-z]{32,44}$ ]]
+        # Explicitly fund the Falcon precompile so a stock ledger reader and
+        # the Quantana runtime count the same lamport in the initial supply.
+        cat >"$state/falcon-precompile.yaml" <<YAML
+37TdofTMe74PjN2oqd1oUTh1uYc48pcRN4H9S8fnSLum:
+  balance: 1
+  owner: "NativeLoader1111111111111111111111111111111"
+  data: "~"
+  executable: true
+YAML
+        genesis_args+=(--primordial-accounts-file "$state/falcon-precompile.yaml")
+        "$bin/solana-genesis" --ledger "$state/baseline" "${genesis_args[@]}" >"$state/baseline.txt"
+        baseline=$(slot_zero_supply "$state/baseline")
+        remainder=$((supply - baseline))
+        (( remainder > 0 ))
+        cat >"$state/treasury.yaml" <<YAML
+$QTA_GENESIS_TREASURY:
+  balance: $remainder
+  owner: "11111111111111111111111111111111"
+  data: "~"
+  executable: false
+YAML
+        genesis_args+=(--primordial-accounts-file "$state/treasury.yaml")
+    fi
+    "$bin/solana-genesis" --ledger "$bootstrap/ledger" "${genesis_args[@]}" >"$state/genesis.txt"
+    if [[ -n ${QTA_GENESIS_TREASURY:-} ]]; then
+        [[ $(slot_zero_supply "$bootstrap/ledger") == "$supply" ]]
+        printf '%s\n' "$supply" >"$state/slot-zero-supply.atoms"
+    fi
     awk '/Genesis hash:/ {print $NF}' "$state/genesis.txt" >"$state/genesis.hash"
     test -s "$state/genesis.hash"
     for node in 2 3; do
@@ -76,8 +115,14 @@ YAML
     cat "$state/genesis.hash"
 }
 
+slot_zero_supply() {
+    "$bin/agave-ledger-tool" -l "$1" accounts --halt-at-slot 0 --no-snapshot \
+        --ignore-ulimit-nofile-error --include-sysvars --output json-compact --no-account-data \
+        | python3 -c 'import json, sys; print(sum(row["account"]["lamports"] for row in json.load(sys.stdin)["accounts"]))'
+}
+
 case ${1:-} in
-    init) init; exit ;;
+    init) shift; init "$@"; exit ;;
     run|stop) ;;
     *) echo "Usage: $0 init | run {1|2|3} | stop {1|2|3}" >&2; exit 2 ;;
 esac

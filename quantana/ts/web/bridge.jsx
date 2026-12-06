@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowDownUp, ArrowRight, Check, Copy, Crosshair, Layers3, ShieldCheck } from 'lucide-react';
-import { PublicKey } from '@solana/web3.js';
-import { BRIDGE_CAP, BRIDGE_DECIMALS, lockQtaIx, outboundAddress, QTA_RATIO } from '../bridge-instructions.mjs';
-import { authorize, bridgeScope } from './proofs.mjs';
+import { Buffer } from 'buffer';
+import { BRIDGE_CAP, BRIDGE_DECIMALS, QTA_RATIO } from '../bridge-instructions.mjs';
+import { authorize, bridgeOrderId, bridgeScope } from './proofs.mjs';
+import { bridgeDepositInstructions } from './bridge-deposit.mjs';
 
 const TOKEN = 10n ** BigInt(BRIDGE_DECIMALS);
 const networkName = { solana: 'Solana localnet', quantana: 'Quantana Mainnet' };
@@ -38,27 +39,28 @@ function NetworkAsset({ network, address, title, children }) {
 }
 
 function TransferStatus({ transfer, working, wallet, retry, reset }) {
-    const { source, stage, amount, record, receipt, sourceSignature, destinationSignature } = transfer;
+    const { source, stage, amount, record, sourceSignature, destinationSignature } = transfer;
     const isComplete = stage === 'complete';
+    const stopped = stage === 'failed' || stage === 'review';
     const sourceLocked = isComplete || stage === 'destination-confirming';
     return <div className="bridge-progress" aria-live="polite">
-        <h2>{isComplete ? 'Transfer complete' : 'Transfer in progress'}</h2>
+        <h2>{isComplete ? 'Transfer complete' : stage === 'review' ? 'Transfer needs review' : stage === 'failed' ? 'Deposit failed' : 'Transfer in progress'}</h2>
         <p>{display(BigInt(amount))} {assetName[source]} → {display(BigInt(amount))} {assetName[destination(source)]}</p>
         <ol className="bridge-steps">
             <li data-done={sourceLocked}><div><strong>Lock on {networkName[source]}</strong><span>{working ? 'Submitting transaction…' : sourceLocked ? 'Finalized' : stage === 'source-confirming' ? 'Waiting for finality' : 'Checking for the source transaction'}</span></div>{sourceSignature && <CopyValue value={sourceSignature} label="source transaction"/>}</li>
             <li data-done={isComplete}><div><strong>Release on {networkName[destination(source)]}</strong><span>{isComplete ? 'Finalized' : sourceLocked ? 'Waiting for finality' : 'Waiting for source lock'}</span></div>{destinationSignature && <CopyValue value={destinationSignature} label="destination transaction"/>}</li>
         </ol>
         <dl className="review-rows">
-            <div><dt>Source record</dt><dd><CopyValue value={record} label="source record"/></dd></div>
-            {receipt && <div><dt>Destination receipt</dt><dd><CopyValue value={receipt} label="destination receipt"/></dd></div>}
+            <div><dt>Transfer ID</dt><dd><CopyValue value={record} label="transfer ID"/></dd></div>
         </dl>
-        {isComplete ? <button className="secondary" type="button" onClick={reset}>New transfer <ArrowRight size={15}/></button>
+        {stage === 'review' && <p className="muted small">Keep your transfer ID for support while the bridge checks the payout.</p>}
+        {isComplete || stopped ? <button className="secondary" type="button" onClick={reset}>New transfer <ArrowRight size={15}/></button>
             : stage === 'source-missing' && !working && <button className="secondary" type="button" onClick={retry}>{wallet ? 'Retry source lock' : 'Open Falcon wallet'}</button>}
     </div>;
 }
 
 export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, refreshWallet, prettyError }) {
-    const storageKey = `quantana:bridge:v1:${genesis}`;
+    const storageKey = `quantana:bridge:custody-v1:${genesis}`;
     const [transfer, setTransfer] = useState(() => storedTransfer(storageKey));
     const [route, setRoute] = useState(null);
     const [source, setSource] = useState('solana');
@@ -68,13 +70,11 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
     const [error, setError] = useState('');
     const [routeError, setRouteError] = useState('');
     const amount = input ? (() => { try { return atoms(input, BRIDGE_DECIMALS); } catch { return 0n; } })() : 0n;
-    const recordRent = BigInt(route?.recordRentAtoms ?? 0);
-    // The local Quantana test cluster charges 5,000 atoms for one signature.
-    const spendable = balance > recordRent + 5_000n ? (balance - recordRent - 5_000n) / QTA_RATIO : 0n;
+    const spendable = balance > 5_000n ? (balance - 5_000n) / QTA_RATIO : 0n;
 
     const available = route ? source === 'solana'
-        ? minimum(BRIDGE_CAP - BigInt(route.lockedAtoms), minimum(BRIDGE_CAP - BigInt(route.redeemableAtoms), BigInt(route.demoBalanceAtoms)))
-        : minimum(BigInt(route.lockedAtoms), minimum(BigInt(route.redeemableAtoms), spendable))
+        ? minimum(BRIDGE_CAP - BigInt(route.lockedAtoms), BigInt(route.demoBalanceAtoms))
+        : minimum(BigInt(route.vaultAtoms), minimum(BigInt(route.redeemableAtoms), spendable))
         : 0n;
 
     function save(next) {
@@ -99,12 +99,12 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
     }, []);
 
     useEffect(() => {
-        if (!transfer || transfer.stage === 'complete' || working) return;
+        if (!transfer || ['complete', 'failed', 'review'].includes(transfer.stage) || working) return;
         let cancelled = false;
         let timer;
         const poll = async () => {
             try {
-                const update = await api('/api/bridge/settle', { source: transfer.source, record: transfer.record });
+                const update = await api('/api/bridge/settle', { record: transfer.record });
                 if (cancelled) return;
                 const next = {
                     ...transfer, ...update,
@@ -118,6 +118,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                     return;
                 }
                 if (update.stage !== 'source-missing') setError('');
+                if (['failed', 'review'].includes(update.stage)) return;
             } catch (err) {
                 if (!cancelled) setError(prettyError(err));
             }
@@ -133,33 +134,25 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
         if (draft.wallet !== wallet.address) { setError('Open the Falcon wallet that started this transfer.'); return; }
         setWorking(true); setError('');
         try {
-            const program = new PublicKey(route.program);
-            const sender = new PublicKey(wallet.address);
-            const recipient = new PublicKey(route.testSolanaWallet);
-            const nonce = BigInt(draft.nonce);
-            const tokens = BigInt(draft.amount);
             const fromSolana = draft.source === 'solana';
-            const lock = fromSolana ? null : lockQtaIx(program, new PublicKey(route.quantanaRoute), sender, recipient, tokens, nonce);
-            const record = (fromSolana ? outboundAddress(program, new PublicKey(route.solanaRoute), recipient, nonce) : lock.record).toBase58();
+            const scope = bridgeScope(route, draft.source, wallet.address, draft.amount, draft.nonce);
+            const record = bridgeOrderId(scope);
             if (draft.record && draft.record !== record) throw new Error('The saved transfer belongs to a different bridge route.');
             const planned = { ...draft, record, stage: 'source-missing' };
+            if (!fromSolana && !planned.wire) {
+                const deposit = bridgeDepositInstructions(wallet.address, route.quantanaVault, draft.amount, record);
+                const signed = await app.prepare(wallet, deposit);
+                planned.wire = Buffer.from(signed.wire).toString('base64');
+            }
             save(planned);
             setReview(false);
-            let signature;
-            if (fromSolana) {
-                const proof = authorize(wallet, bridgeScope(route, wallet.address, draft.amount, draft.nonce));
-                const result = await api('/api/bridge/lock-solana', { ...proof, amount: draft.amount, nonce: draft.nonce });
-                if (result.record !== record) throw new Error('The bridge returned an unexpected source record.');
-                signature = result.signature;
-            } else {
-                signature = await app.send(wallet, [lock.instruction]);
-            }
-            save({ ...planned, sourceSignature: signature, stage: 'source-confirming' });
+            const proof = authorize(wallet, scope);
+            const result = await api(fromSolana ? '/api/bridge/lock-solana' : '/api/bridge/lock-quantana',
+                { ...proof, amount: draft.amount, nonce: draft.nonce, wire: planned.wire });
+            if (result.record !== record) throw new Error('The bridge returned an unexpected transfer ID.');
+            const { wire, ...stored } = planned;
+            save({ ...stored, ...result });
         } catch (err) {
-            if (!draft.record && draft.source === 'quantana' && err.mayResign) {
-                save(null);
-                setReview(false);
-            }
             setError(prettyError(err));
         } finally {
             setWorking(false);
@@ -191,7 +184,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                             <div><dt>Source fee payer</dt><dd>{address(source)}</dd></div>
                             <div><dt>Bridge fee</dt><dd>0</dd></div>
                         </dl>
-                        <p className="muted small">{source === 'solana' ? 'The demo wallet pays Solana fees and rent. Falcon‑512 authorizes the payout to your wallet.' : 'Your Falcon wallet pays Quantana transaction fees and account rent separately.'}</p>
+                        <p className="muted small">{source === 'solana' ? 'The demo wallet pays the Solana network fee. Falcon‑512 authorizes the QTA payout.' : 'Your Falcon wallet signs the native QTA deposit and pays the Quantana network fee.'}</p>
                         <div className="bridge-review-actions"><button className="secondary" type="button" onClick={() => setReview(false)}>Edit</button><button type="button" className="primary" disabled={!canReview || working} onClick={() => submit({
                             wallet: wallet.address, source, amount: amount.toString(),
                             nonce: crypto.getRandomValues(new BigUint64Array(1))[0].toString(),
@@ -208,7 +201,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                             <div className="bridge-available"><span>Available for this route</span><strong>{route && (source === 'solana' || wallet) ? `${display(available)} ${assetName[source]}` : '—'}</strong></div>
                             {input && !amount && <p className="error">Enter a positive amount with up to 6 decimal places.</p>}
                             {amount > available && route && wallet && <p className="error">{source === 'quantana' && amount > spendable
-                                ? 'Keep enough QTA to pay the network fee and the transfer record deposit.'
+                                ? 'Keep enough QTA to pay the network fee.'
                                 : 'Amount exceeds the available balance or route reserve.'}</p>}
                             <button className="primary bridge-cta" disabled={wallet ? !canReview : !route || Boolean(routeError)}>{wallet ? 'Review transfer' : 'Open Falcon wallet'} <ArrowRight size={17}/></button>
                         </form>}
@@ -223,7 +216,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                     <div><dt>Route capacity</dt><dd>{display(BRIDGE_CAP)} QTA</dd></div>
                     <div><dt>Available to redeem</dt><dd>{route ? `${display(minimum(BigInt(route.lockedAtoms), BigInt(route.redeemableAtoms)))} QTA` : '—'}</dd></div>
                 </dl>
-                <p>TEST uses a pre-funded demo wallet on Solana localnet. Each transfer waits for source finality before the relay releases the destination asset.</p>
+                <p>The Quantana backend holds both reserves. It waits for the source transaction to finalize before paying out TEST or native QTA.</p>
                 <div className="bridge-auth"><ShieldCheck size={16}/><span>Quantana · Falcon‑512<br/>Solana localnet · Ed25519</span></div>
             </aside>
         </div>
