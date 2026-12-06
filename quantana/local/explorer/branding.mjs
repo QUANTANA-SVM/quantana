@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import './brand-assets.mjs';
 
 const upstream = file => execFileSync('git', ['show', `HEAD:${file}`], { encoding: 'utf8' });
 function rewrite(file, edit) {
@@ -8,21 +9,6 @@ function rewrite(file, edit) {
     if (revised === source) throw new Error(`Quantana Explorer patch no longer matches ${file}`);
     writeFileSync(file, revised);
 }
-
-const mark = readFileSync(new URL('./quantana-mark.svg', import.meta.url), 'utf8');
-const logo = readFileSync(new URL('./quantana-logo.tsx', import.meta.url), 'utf8');
-writeFileSync('public/favicon.svg', mark);
-writeFileSync('app/img/logos-solana/low-contrast-solana-logo.svg', mark);
-writeFileSync('app/shared/components/SolanaLogo.tsx', logo);
-writeFileSync('public/manifest.json', JSON.stringify({
-    short_name: 'Quantana Explorer',
-    name: 'Quantana Explorer',
-    icons: [{ src: '/explorer/favicon.svg', sizes: 'any', type: 'image/svg+xml' }],
-    start_url: '/explorer',
-    display: 'standalone',
-    theme_color: '#171218',
-    background_color: '#050405',
-}, null, 2) + '\n');
 
 rewrite('app/components/navbar/shared.tsx', source => source
     .replace("import Logo from '@img/logos-solana/dark-explorer-logo.svg';", "import { Logo } from '@/app/shared/components/SolanaLogo';")
@@ -94,15 +80,6 @@ const files = [
 for (const file of files) {
     rewrite(file, source => source.replaceAll('Solana Explorer', 'Quantana Explorer').replaceAll('} SOL</span>', '} QUANTANA</span>'));
 }
-
-// The receipt PDF renders the SVG at a fixed width and height.
-const pdfLogo = `<svg xmlns="http://www.w3.org/2000/svg" width="229" height="28" viewBox="0 0 229 28">
-  <g fill="none" stroke="#51404e" stroke-width="2" stroke-linecap="round">
-    <circle cx="14" cy="14" r="10"/><path d="M14 4v4m10 6h-4m-6 10v-4M4 14h4"/>
-  </g>
-  <text x="35" y="21" fill="#281a24" font-family="sans-serif" font-size="21" font-weight="600">Quantana Explorer</text>
-</svg>`;
-writeFileSync('app/features/receipt/lib/logo-svg.ts', `export const LOGO_SVG = ${JSON.stringify(pdfLogo)};\n`);
 
 rewrite('app/components/account/TokenAccountSection.tsx', source => source
     .replace("setSymbol('SOL');", "setSymbol('QUANTANA');")

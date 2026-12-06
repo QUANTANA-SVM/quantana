@@ -74,7 +74,7 @@ writeFileSync(layout, upstream(layout)
     .replace('Explorer | Solana', 'Quantana Explorer')
     .replace("manifest: '/manifest.json'", "manifest: '/explorer/manifest.json'")
     .replace(/^.*<link rel="(?:apple-touch-icon|icon)".*(?:\.ico|\.png).*\n/gm, '')
-    .replace('href="/favicon.svg"', 'href="/explorer/favicon.svg"')
+    .replace('href="/favicon.svg" type="image/svg+xml"', 'href="/explorer/quantana-mark.png" type="image/png"')
     .replace("import { CookieConsent } from '@/app/features/cookie';\n", '')
     .replace('                <CookieConsent />\n', ''));
 writeFileSync('app/@analytics/default.tsx', 'export default function Analytics() { return null; }\n');
@@ -91,14 +91,13 @@ for (const file of viewFiles) {
     if (updated !== source) writeFileSync(file, updated);
 }
 JS
-node "$script_dir/branding.mjs"
-
 export NEXT_PUBLIC_TESTNET_RPC_URL="$public_origin/explorer-rpc"
 export TESTNET_RPC_URL=http://127.0.0.1:4173/explorer-rpc
 export SEO_DISALLOW_BOTS=true NEXT_TELEMETRY_DISABLED=1
 if command -v pnpm >/dev/null; then
     pnpm install --frozen-lockfile
+    node "$script_dir/branding.mjs"
     pnpm build
 else
-    npx --yes --package=pnpm@10.17.1 -- sh -c 'pnpm install --frozen-lockfile && pnpm build'
+    npx --yes --package=pnpm@10.17.1 -- sh -c 'pnpm install --frozen-lockfile && node "$1" && pnpm build' sh "$script_dir/branding.mjs"
 fi
