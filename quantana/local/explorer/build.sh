@@ -56,7 +56,7 @@ writeFileSync(config, upstream(config)
     .replace("process.env.NODE_ENV === 'production' ? '.next' : '.next-dev'", "process.env.QTA_EXPLORER_DIST_DIR || (process.env.NODE_ENV === 'production' ? '.next' : '.next-dev')"));
 writeFileSync(cluster, upstream(cluster)
     .replace('export const CLUSTERS = [Cluster.Mainnet, Cluster.Testnet, Cluster.Devnet, Cluster.Custom];', 'export const CLUSTERS: Cluster[] = [Cluster.Testnet];')
-    .replace("return 'Testnet';", "return 'Quantana Testnet';")
+    .replace("return 'Testnet';", "return 'Quantana Mainnet';")
     .replace('export const DEFAULT_CLUSTER = Cluster.Mainnet;', 'export const DEFAULT_CLUSTER = Cluster.Testnet;')
     .replace('return process.env.NEXT_PUBLIC_TESTNET_RPC_URL || modifyUrl(TESTNET_URL);',
         "return typeof window === 'undefined'\n                ? process.env.NEXT_PUBLIC_TESTNET_RPC_URL || modifyUrl(TESTNET_URL)\n                : new URL('/explorer-rpc', window.location.origin).href;"));
@@ -69,7 +69,7 @@ writeFileSync(programs, upstream(programs).replace(
     },`,
 ));
 writeFileSync(layout, upstream(layout)
-    .replace('Inspect transactions, accounts, blocks, and more on the Solana blockchain', 'Explore blocks, accounts, and Falcon transactions on the Quantana testnet')
+    .replace('Inspect transactions, accounts, blocks, and more on the Solana blockchain', 'Explore blocks, accounts, and Falcon transactions on Quantana Mainnet')
     .replace('Explorer | Solana', 'Quantana Explorer')
     .replace('href="/apple-touch-icon.png"', 'href="/explorer/apple-touch-icon.png"')
     .replace(/href="\/favicon/g, 'href="/explorer/favicon')

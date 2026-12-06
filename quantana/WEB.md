@@ -1,6 +1,6 @@
-# Quantana web testnet
+# Quantana Mainnet web interface
 
-Open `http://127.0.0.1:4173/` on the computer running Quantana, or open [the hosted testnet](https://144.31.103.70:8443/) directly. The home page shows finalized slots and blocks, current vote accounts, and transaction rates derived from the last five RPC performance samples. User TPS excludes votes. The web server coalesces requests and caches each snapshot for eight seconds.
+Open `http://127.0.0.1:4173/` on the computer running Quantana, or open [the hosted network](https://quantana.technology/) directly. The home page shows finalized slots and blocks, current vote accounts, and transaction rates derived from the last five RPC performance samples. User TPS excludes votes. The web server coalesces requests and caches each snapshot for eight seconds.
 
 Open `/board` for live coin artwork, King of the Hill, search, and filters. Use `/create` to launch a coin. Existing `/?market=<curve address>` links open their coin pages.
 
@@ -43,7 +43,7 @@ Each HTTPS hostname has its own browser vault. Open the wallet on the original h
 
 ## Explorer
 
-The [hosted explorer](https://144.31.103.70:8443/explorer) uses the MIT-licensed [Solana Foundation Explorer](https://github.com/solana-foundation/explorer/tree/acbcdce9694c3664d232cb4fd795639aabe6414b) with Quantana Testnet selected. The explorer reads blocks, accounts, and transactions directly from the validator. Quantana amounts are displayed in QTA, and the version 1 authorization instruction is labeled Falcon‑512 Authorization. Historical results reflect the validator's ledger retention. Its `/explorer-rpc` endpoint accepts a bounded list of read-only methods.
+The [hosted explorer](https://quantana.technology/explorer) uses the MIT-licensed [Solana Foundation Explorer](https://github.com/solana-foundation/explorer/tree/acbcdce9694c3664d232cb4fd795639aabe6414b) with Quantana Mainnet selected. The explorer reads blocks, accounts, and transactions directly from the validator. Quantana amounts are displayed in QTA, and the version 1 authorization instruction is labeled Falcon‑512 Authorization. Historical results reflect the validator's ledger retention. Its `/explorer-rpc` endpoint accepts a bounded list of read-only methods.
 
 On the server, create `/opt/quantana-explorer` owned by `quantana`. Install the upstream toolchain with `npm install --prefix /opt/quantana-explorer-runtime --save-exact node@24.22.1 pnpm@10.17.1`, prepend `/opt/quantana-explorer-runtime/node_modules/.bin` to `PATH`, and run `quantana/local/explorer/build.sh /opt/quantana-explorer https://144.31.103.70:8443` as `quantana`. Install `quantana/local/explorer/quantana-explorer.service` in `/etc/systemd/system`, then run `systemctl daemon-reload` and `systemctl enable --now quantana-explorer`. Nginx forwards `/explorer` and its subpaths to port 4174 on loopback.
 

@@ -232,13 +232,13 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
                     setBusy(true); setError('');
                     try {
                         const result = await api('/api/faucet', authorize(wallet, faucetScope(config.genesis, wallet.address)));
-                        const message = result.alreadyClaimed ? 'Test QTA already claimed' : 'Test QTA received';
+                        const message = result.alreadyClaimed ? 'QTA already claimed' : 'QTA received';
                         setClaimStatus(message);
                         perform(result.signature, message);
                         refresh();
                     }
                     catch (err) { setError(prettyError(err)); } finally { setBusy(false); }
-                }}>{claimStatus ? 'Test QTA claimed' : `Get ${format(BigInt(config.drip))} QTA`}</button>}
+                }}>{claimStatus ? 'QTA claimed' : `Get ${format(BigInt(config.drip))} QTA`}</button>}
                 <button className="secondary" disabled={busy} onClick={downloadVault}><ArrowDownToLine size={16}/>Download backup</button>
                 <button className="secondary" disabled={busy} onClick={() => { onWallet(null); close(); }}><LockKeyhole size={16}/>Lock wallet</button>
             </div>
@@ -724,7 +724,7 @@ function App() {
                 <RecentTrades history={historyData} symbol={label.symbol}/>
             </div> : <section className="panel empty"><Activity size={25}/><h1>{ready ? 'Coin not found' : 'Loading coin'}</h1><p>{ready ? 'Choose a coin from the board.' : 'Reading live market data.'}</p></section>}
             </>}
-            <footer><span><CircleHelp size={15}/> Testnet · QTA has no market value</span><span className="mono">{config ? `Genesis ${short(config.genesis)}` : 'Quantana'}</span></footer>
+            <footer><span><CircleHelp size={15}/> Quantana Mainnet</span><span className="mono">{config ? `Genesis ${short(config.genesis)}` : 'Quantana'}</span></footer>
             </>}
         </main>
         {modal === 'wallet' && config && <AccountDialog wallet={wallet} config={config} balances={balances} balanceLoading={Boolean(wallet && !snapshot)}

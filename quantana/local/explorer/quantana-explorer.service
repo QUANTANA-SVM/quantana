@@ -1,5 +1,5 @@
 [Unit]
-Description=Solana Explorer for the Quantana testnet
+Description=Solana Explorer for Quantana Mainnet
 After=network.target quantana-web.service
 
 [Service]

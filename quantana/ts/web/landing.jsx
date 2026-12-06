@@ -221,15 +221,15 @@ export function NetworkLanding({ follow, links }) {
     const userTps = seconds && samples.every(record => record.userTransactions != null)
         ? samples.reduce((sum, record) => sum + record.userTransactions, 0) / seconds : null;
     const slotCount = samples.reduce((sum, record) => sum + record.slots, 0);
-    const health = snapshot ? snapshot.healthy ? 'Testnet online' : 'RPC catching up'
-        : status === 'loading' ? 'Connecting to testnet' : 'RPC unavailable';
+    const health = snapshot ? snapshot.healthy ? 'Mainnet online' : 'RPC catching up'
+        : status === 'loading' ? 'Connecting to Mainnet' : 'RPC unavailable';
 
     return <>
         <section className="network-hero" aria-labelledby="network-title">
             <HeroLight/>
             <div className="network-hero-copy">
                 <h1 id="network-title">Post-quantum.<br/>Built on SVM.</h1>
-                <p>Quantana is a Solana-compatible testnet with Falcon‑512 wallets and a native QTA coin.</p>
+                <p>Quantana is a Solana-compatible network with Falcon‑512 wallets and a native QTA coin.</p>
             </div>
             <div className="network-hero-actions">
                 <div className="hero-buttons">
@@ -269,7 +269,7 @@ export function NetworkLanding({ follow, links }) {
                     }}><Copy size={14}/></button>}{copied && <span role="status">Copied</span>}</dd></div>
                 </dl>
             </section>
-            <footer className="network-footer"><a href={links.home} onClick={follow}>Quantana</a><p className="mono">Experimental testnet <span aria-hidden="true">|</span> QTA has no market value</p><a href={links.bridge} onClick={follow}>Test bridge <ArrowRight size={14}/></a></footer>
+            <footer className="network-footer"><a href={links.home} onClick={follow}>Quantana</a><p className="mono">Quantana Mainnet</p><a href={links.bridge} onClick={follow}>Test bridge <ArrowRight size={14}/></a></footer>
         </div>
     </>;
 }

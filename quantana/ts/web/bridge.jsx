@@ -5,7 +5,7 @@ import { BRIDGE_CAP, BRIDGE_DECIMALS, lockQtaIx, outboundAddress, QTA_RATIO } fr
 import { authorize, bridgeScope } from './proofs.mjs';
 
 const TOKEN = 10n ** BigInt(BRIDGE_DECIMALS);
-const networkName = { solana: 'Solana localnet', quantana: 'Quantana testnet' };
+const networkName = { solana: 'Solana localnet', quantana: 'Quantana Mainnet' };
 const assetName = { solana: 'TEST', quantana: 'QTA' };
 const destination = source => source === 'solana' ? 'quantana' : 'solana';
 const minimum = (a, b) => a < b ? a : b;
