@@ -171,33 +171,94 @@
 .block-table tbody a { min-height: 28px; }
 .block-empty { padding: 18px 20px; font-size: 14px; }
 
-.protocol-features {
+.protocol-features { border-block: 1px solid var(--landing-rule); }
+.protocol-card {
+    min-width: 0;
+    padding-block: 24px;
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-    grid-template-areas: "falcon svm" "falcon validators";
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.25fr);
+    gap: clamp(24px, 5vw, 72px);
+    align-items: center;
+}
+.protocol-card + .protocol-card { border-top: 1px solid var(--landing-rule); }
+.protocol-card-svm { grid-template-columns: minmax(0, 1.25fr) minmax(0, .85fr); }
+.protocol-card-svm > .protocol-illustration { grid-area: 1 / 1; }
+.protocol-card-svm > .protocol-copy { grid-area: 1 / 2; }
+.protocol-features h3 { font-size: clamp(22px, 2.45vw, 34px); line-height: 1.13; letter-spacing: -.045em; text-wrap: balance; }
+.protocol-card p { color: var(--landing-secondary); line-height: 1.6; margin: 11px 0 0; font-size: 15px; max-width: 52ch; text-wrap: pretty; }
+.protocol-card-validator { gap: 12px 24px; grid-template-columns: minmax(0, .68fr) minmax(0, 1.75fr); }
+.protocol-card-validator h3 { font-size: 18px; letter-spacing: -.02em; }
+.protocol-card-validator p { margin: 0; max-width: none; font-size: 14px; }
+.protocol-illustration {
+    margin: 0;
+    min-width: 0;
     border: 1px solid var(--landing-rule);
-    border-radius: 6px;
+    background: #0c0a0e;
+}
+.protocol-scene {
+    position: relative;
+    width: 100%;
+    min-height: 184px;
+    aspect-ratio: 2.12;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 50% 49%, #241823 0%, #151018 42%, #0c0a0e 74%);
+}
+.protocol-illustration-svm .protocol-scene {
+    background: radial-gradient(ellipse at 51% 49%, #221a1d 0%, #141015 43%, #0c0a0e 74%);
+}
+.protocol-scene::before {
+    content: '';
+    position: absolute;
+    inset: 14px;
+    background:
+        linear-gradient(90deg, transparent calc(50% - .5px), #e0bcd526 50%, transparent calc(50% + .5px)),
+        linear-gradient(transparent calc(50% - .5px), #e0bcd526 50%, transparent calc(50% + .5px)),
+        radial-gradient(circle, #c9adc58a .65px, transparent .95px) center / 15px 15px;
+    mask-image: radial-gradient(ellipse at 79% 24%, #000, transparent 39%),
+        radial-gradient(ellipse at 20% 77%, #000a, transparent 39%);
+}
+.protocol-scene::after {
+    content: '';
+    position: absolute;
+    inset: 13px;
+    pointer-events: none;
+    color: #b6a0ad;
+    background:
+        linear-gradient(currentColor, currentColor) top left / 14px 1px,
+        linear-gradient(currentColor, currentColor) top left / 1px 14px,
+        linear-gradient(currentColor, currentColor) bottom right / 14px 1px,
+        linear-gradient(currentColor, currentColor) bottom right / 1px 14px;
+    background-repeat: no-repeat;
+}
+.protocol-scene canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.protocol-flow {
+    padding: 13px 15px;
+    border-top: 1px solid var(--landing-rule);
     background: var(--landing-surface);
 }
-.protocol-card { min-width: 0; padding: 24px; }
-.protocol-features h3 { font-size: 20px; line-height: 1.25; letter-spacing: -.024em; }
-.protocol-card p { color: var(--landing-secondary); line-height: 1.55; margin: 8px 0 0; font-size: 14px; max-width: 55ch; text-wrap: pretty; }
-.protocol-card-falcon { grid-area: falcon; border-inline-end: 1px solid var(--landing-rule); }
-.protocol-card-svm { grid-area: svm; }
-.protocol-card-validator { grid-area: validators; border-top: 1px solid var(--landing-rule); }
-.protocol-derivation {
+.protocol-flow ol {
     display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px 16px;
-    margin-block: 24px;
-    padding-block: 20px;
-    border-block: 1px solid var(--landing-rule);
-    color: var(--landing-accent);
+    justify-content: center;
+    align-items: baseline;
+    gap: 8px 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--landing-secondary);
+    font: 400 clamp(10px, 1.05vw, 13px)/1.4 var(--mono);
 }
-.protocol-derivation code { font: 450 clamp(15px, 2vw, 22px)/1.2 var(--mono); }
-.protocol-derivation > span { display: inline-flex; align-items: center; color: var(--landing-secondary); font: 400 12px/1.3 var(--mono); }
-.protocol-sizes { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 0; font: 400 12px/1.5 var(--mono); }
+.protocol-flow li { display: flex; align-items: center; gap: 8px 14px; }
+.protocol-flow svg { flex: none; opacity: .8; }
+.protocol-flow code { color: var(--landing-accent); font: inherit; }
+.protocol-sizes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 32px;
+    margin: 24px 0 0;
+    padding-block-start: 16px;
+    border-top: 1px solid var(--landing-rule);
+    font: 400 12px/1.5 var(--mono);
+}
 .protocol-sizes dt { color: var(--landing-secondary); }
 .protocol-sizes dd { margin: 4px 0 0; font-size: 16px; }
 .runtime-preview { display: flex; flex-wrap: wrap; gap: 8px 0; list-style: none; padding: 0; margin: 16px 0 0; font: 400 12px/1.4 var(--mono); color: var(--landing-accent); }
@@ -232,10 +293,12 @@
     .network-metric:nth-child(odd) { border-inline-start: 0; }
     .network-metric:nth-child(n + 3) { border-top: 1px solid var(--landing-rule); }
     .network-blocks-head, .block-table td, .block-table th { padding-inline: 12px; }
-    .protocol-features { grid-template-columns: minmax(0, 1fr); grid-template-areas: "falcon" "svm" "validators"; }
-    .protocol-card { padding: 20px; }
-    .protocol-card-falcon { border-inline-end: 0; }
-    .protocol-card-svm { border-top: 1px solid var(--landing-rule); }
+    .protocol-card { grid-template-columns: minmax(0, 1fr); gap: 18px; padding-block: 22px; }
+    .protocol-card-svm > .protocol-copy, .protocol-card-svm > .protocol-illustration { grid-area: auto; }
+    .protocol-card-validator { gap: 7px; }
+    .protocol-flow { padding: 10px 8px; }
+    .protocol-flow ol, .protocol-flow li { gap: 5px 7px; }
+    .protocol-flow svg { width: 10px; }
     .protocol-data { padding-inline: 4px; }
     .protocol-data > div { align-items: flex-start; flex-direction: column; gap: 4px; }
     .network-footer { margin-top: 52px; }

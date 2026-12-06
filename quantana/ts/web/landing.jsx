@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowRight, ArrowUpRight, Copy } from 'lucide-react';
 import { createHeroLight } from './hero-light.mjs';
+import { mountProtocolScene } from './protocol-scene.mjs';
 import specimenImage from './landing-art/falcon-specimen.webp';
 
 const integers = new Intl.NumberFormat('en-US');
@@ -176,27 +177,46 @@ function BlockTable({ blocks, explorer }) {
     </table></div>;
 }
 
+function ProtocolIllustration({ kind, label, steps }) {
+    const canvas = useRef(null);
+    useEffect(() => mountProtocolScene(canvas.current, kind), [kind]);
+    return <figure className={`protocol-illustration protocol-illustration-${kind}`}>
+        <div className="protocol-scene" aria-hidden="true">
+            <canvas ref={canvas} data-protocol-scene={kind}/>
+        </div>
+        <figcaption className="protocol-flow">
+            <ol aria-label={label}>{steps.map((step, index) => <li key={index}>
+                {index > 0 && <ArrowRight size={13} aria-hidden="true"/>}
+                <span>{step}</span>
+            </li>)}</ol>
+        </figcaption>
+    </figure>;
+}
+
 function ProtocolFeatures() {
     return <div className="protocol-features">
         <article className="protocol-card protocol-card-falcon" data-reveal="">
-            <h3>Falcon‑512 authorization</h3>
-            <p>The wallet derives its 32‑byte address by hashing a domain tag and its Falcon public key. Quantana accepts off-curve results.</p>
-            <div className="protocol-derivation">
-                <code>SHA-256(domain ∥ pk)</code>
-                <span aria-hidden="true"><ArrowRight size={17}/></span>
-                <span>32‑byte address</span>
+            <div className="protocol-copy">
+                <h3>Falcon‑512 authorization</h3>
+                <p>The wallet derives its 32‑byte address by hashing a domain tag and its Falcon public key. Quantana accepts off-curve results.</p>
+                <dl className="protocol-sizes">
+                    <div><dt>Public key</dt><dd>897 B</dd></div>
+                    <div><dt>Padded signature</dt><dd>666 B</dd></div>
+                </dl>
             </div>
-            <dl className="protocol-sizes">
-                <div><dt>Public key</dt><dd>897 B</dd></div>
-                <div><dt>Padded signature</dt><dd>666 B</dd></div>
-            </dl>
+            <ProtocolIllustration kind="falcon" label="Address derivation"
+                steps={['Domain ∥ public key', <code>SHA-256</code>, '32-byte address']}/>
         </article>
         <article className="protocol-card protocol-card-svm" data-reveal="">
-            <h3>Agave and SVM</h3>
-            <p>Validators verify Falcon proofs and pass standard signer flags to programs. Run Anchor and SPL programs with familiar account semantics.</p>
-            <ul className="runtime-preview" aria-label="Supported capabilities">
-                <li>sBPF</li><li>PDA</li><li>CPI</li><li>Token‑2022</li>
-            </ul>
+            <div className="protocol-copy">
+                <h3>Agave and SVM</h3>
+                <p>Validators verify Falcon proofs before execution. SVM programs receive standard signer flags, so Anchor and SPL programs keep their usual account semantics.</p>
+                <ul className="runtime-preview" aria-label="Supported capabilities">
+                    <li>sBPF</li><li>PDA</li><li>CPI</li><li>Token‑2022</li>
+                </ul>
+            </div>
+            <ProtocolIllustration kind="svm" label="Transaction execution"
+                steps={['Falcon verification', <code>is_signer</code>, 'SVM program']}/>
         </article>
         <article className="protocol-card protocol-card-validator" data-reveal="">
             <h3>Validator cryptography</h3>
@@ -210,7 +230,16 @@ export function NetworkLanding({ follow, links }) {
     const { snapshot, status } = useNetwork();
     const [copied, setCopied] = useState(false);
     const content = useRef(null);
+    const initialAnchor = useRef(window.location.hash);
     useLandingReveals(content);
+    useEffect(() => {
+        if (status === 'loading') return;
+        const anchor = initialAnchor.current;
+        initialAnchor.current = '';
+        if (anchor === window.location.hash && (anchor === '#protocol' || anchor === '#network')) {
+            content.current?.querySelector(anchor)?.scrollIntoView();
+        }
+    }, [status]);
     const samples = snapshot?.samples ?? [];
     const seconds = samples.reduce((sum, record) => sum + record.seconds, 0);
     const userTps = seconds && samples.every(record => record.userTransactions != null)
