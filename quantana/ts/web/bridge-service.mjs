@@ -1,14 +1,16 @@
+import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AccountRole, getBase58Decoder, getCompiledTransactionMessageDecoder } from '@solana/kit';
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import {
-    createTransferCheckedInstruction, getAccount, getAssociatedTokenAddressSync, getMint, TOKEN_2022_PROGRAM_ID,
+    createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAccount,
+    getAssociatedTokenAddressSync, getMint, TokenAccountNotFoundError, TOKEN_2022_PROGRAM_ID,
 } from '@solana/spl-token';
 import { AUTHORIZATION_PROGRAM, Rpc, signTransaction, transactionId, Wallet } from '../dist/sdk.js';
 import { BRIDGE_CAP, BRIDGE_DECIMALS, QTA_RATIO } from '../bridge-instructions.mjs';
-import { BRIDGE_MEMO_PROGRAM as memoProgram, bridgeMemo, bridgeOrderId, bridgeScope } from './proofs.mjs';
+import { addressDepositScope, BRIDGE_MEMO_PROGRAM as memoProgram, bridgeMemo, bridgeOrderId, bridgeScope } from './proofs.mjs';
 
 const finality = 'finalized';
 const systemProgram = SystemProgram.programId.toBase58();
@@ -18,6 +20,7 @@ const publicKey = value => key(value).toBase58();
 const token = TOKEN_2022_PROGRAM_ID;
 const ata = (mint, owner) => getAssociatedTokenAddressSync(mint, owner, false, token);
 const memo = id => ({ programId: key(memoProgram), keys: [], data: Buffer.from(bridgeMemo(id)) });
+const depositLifetimeMs = 20 * 60_000;
 
 function fail(status, message) {
     throw Object.assign(new Error(message), { status });
@@ -77,6 +80,14 @@ function openJournal(path, route) {
             source_height INTEGER NOT NULL,
             destination_wire TEXT, destination_signature TEXT UNIQUE, destination_height INTEGER
         );
+        CREATE TABLE IF NOT EXISTS address_deposits (
+            id TEXT PRIMARY KEY, wallet TEXT NOT NULL, amount INTEGER NOT NULL,
+            fee_amount INTEGER NOT NULL, fee_wallet TEXT, deposit_owner TEXT NOT NULL UNIQUE,
+            deposit_account TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, stage TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS solana_payouts (
+            id TEXT PRIMARY KEY, recipient TEXT NOT NULL
+        );
     `);
     const fingerprint = JSON.stringify(route);
     db.prepare('INSERT OR IGNORE INTO route VALUES (1, ?)').run(fingerprint);
@@ -85,6 +96,42 @@ function openJournal(path, route) {
         throw new Error('Bridge journal is bound to another route');
     }
     return db;
+}
+
+function depositSigner(secret, id) {
+    const seed = createHmac('sha256', secret).update('quantana/bridge/solana-deposit/v1\0').update(id).digest();
+    try { return Keypair.fromSeed(seed); }
+    finally { seed.fill(0); }
+}
+
+function solanaRecipient(value, status = 400) {
+    let address;
+    try { address = key(value); }
+    catch { fail(status, 'A valid Solana wallet address is required.'); }
+    if (typeof value !== 'string' || address.toBase58() !== value || !PublicKey.isOnCurve(address.toBytes())) {
+        fail(status, 'A valid Solana wallet address is required.');
+    }
+    return address;
+}
+
+async function addressDepositSettings(state, config, db) {
+    if (!config) {
+        if (db.prepare("SELECT 1 FROM address_deposits WHERE stage = 'awaiting-deposit' LIMIT 1").get()) {
+            throw new Error('Pending deposit addresses require the original signer configuration');
+        }
+        return null;
+    }
+    const secret = await readFile(join(state, 'solana-deposit-seed'));
+    if (secret.length !== 32) throw new Error('Unexpected deposit signer seed length');
+    const { feeAtoms = '0', feeWallet = null } = config;
+    if (typeof feeAtoms !== 'string' || !/^(?:0|[1-9]\d{0,6})$/.test(feeAtoms) || BigInt(feeAtoms) > BRIDGE_CAP
+        || (feeAtoms !== '0' && !feeWallet)) throw new Error('Invalid address deposit fee');
+    if (feeWallet) solanaRecipient(feeWallet, 503);
+    const existing = db.prepare('SELECT id, deposit_owner FROM address_deposits LIMIT 1').get();
+    if (existing && depositSigner(secret, existing.id).publicKey.toBase58() !== existing.deposit_owner) {
+        throw new Error('Address deposits require the original signer seed');
+    }
+    return { secret, feeAtoms, feeWallet };
 }
 
 async function connect(state, genesis) {
@@ -114,18 +161,49 @@ async function connect(state, genesis) {
         mint: mint.toBase58(), solanaGenesis, quantanaGenesis, solanaVault: vault.toBase58(),
         quantanaVault: falcon.address, testSolanaWallet: demo.publicKey.toBase58(),
     };
-    return { route, spl, native, chain, vault, holding, mint, operator, demo, falcon, db: openJournal(join(state, 'orders.sqlite'), route) };
+    const db = openJournal(join(state, 'orders.sqlite'), route);
+    const deposits = await addressDepositSettings(state, config.addressDeposits, db).catch(error => {
+        db.close();
+        throw error;
+    });
+    return { route, spl, native, chain, vault, holding, mint, operator, demo, falcon, db, deposits };
 }
 
-async function classicPayment(bridge, id, inbound, amount) {
+async function classicWire(rpc, payer, instructions, extraSigners = []) {
+    const lifetime = await rpc.lifetime();
+    const tx = new Transaction({ feePayer: payer.publicKey, recentBlockhash: lifetime.blockhash }).add(...instructions);
+    tx.sign(payer, ...extraSigners);
+    return { wire: tx.serialize(), signature: getBase58Decoder().decode(tx.signature), height: lifetime.lastValidBlockHeight };
+}
+
+async function classicPayment(bridge, id, inbound, amount, recipient) {
     const { spl, demo, operator, vault, holding, mint } = bridge;
     const signer = inbound ? demo : operator;
-    const transfer = createTransferCheckedInstruction(inbound ? holding : vault, mint, inbound ? vault : holding,
+    const instructions = [];
+    const destination = recipient ? ata(mint, recipient) : holding;
+    if (recipient) instructions.push(createAssociatedTokenAccountIdempotentInstruction(
+        operator.publicKey, destination, recipient, mint, token,
+    ));
+    const transfer = createTransferCheckedInstruction(inbound ? holding : vault, mint, inbound ? vault : destination,
         signer.publicKey, BigInt(amount), BRIDGE_DECIMALS, [], token);
-    const lifetime = await spl.lifetime();
-    const tx = new Transaction({ feePayer: signer.publicKey, recentBlockhash: lifetime.blockhash }).add(transfer, memo(id));
-    tx.sign(signer);
-    return { wire: tx.serialize(), signature: getBase58Decoder().decode(tx.signature), height: lifetime.lastValidBlockHeight };
+    return classicWire(spl, signer, [...instructions, transfer, memo(id)]);
+}
+
+async function sweepDeposit(bridge, deposit, authority) {
+    const { operator, mint, vault, spl } = bridge;
+    const origin = key(deposit.deposit_account);
+    const instructions = [
+        createTransferCheckedInstruction(origin, mint, vault, authority.publicKey, BigInt(deposit.amount), BRIDGE_DECIMALS, [], token),
+    ];
+    if (deposit.fee_amount > 0) {
+        const wallet = key(deposit.fee_wallet);
+        const destination = ata(mint, wallet);
+        instructions.push(createAssociatedTokenAccountIdempotentInstruction(operator.publicKey, destination, wallet, mint, token));
+        instructions.push(createTransferCheckedInstruction(
+            origin, mint, destination, authority.publicKey, BigInt(deposit.fee_amount), BRIDGE_DECIMALS, [], token,
+        ));
+    }
+    return classicWire(spl, operator, [...instructions, memo(deposit.id)], [authority]);
 }
 
 async function falconPayment(bridge, order) {
@@ -154,13 +232,19 @@ function availability(db) {
                 WHEN source = 'quantana' AND stage != 'failed' THEN -amount ELSE 0 END), 0) AS redeemable
         FROM orders
     `).get();
-    return { exposure: BigInt(exposure), redeemable: BigInt(redeemable) };
+    const { reserved } = db.prepare("SELECT COALESCE(SUM(amount), 0) AS reserved FROM address_deposits WHERE stage = 'awaiting-deposit'").get();
+    return { exposure: BigInt(exposure) + BigInt(reserved), redeemable: BigInt(redeemable) };
 }
 
-function receipt(order) {
-    if (!order) return { stage: 'source-missing' };
-    return { record: order.id, stage: order.stage, sourceSignature: order.source_signature,
-        destinationSignature: order.destination_signature };
+function receipt(order, deposit) {
+    const record = order ?? deposit;
+    if (!record) return { stage: 'source-missing' };
+    return { record: record.id, stage: record.stage, sourceSignature: order?.source_signature ?? null,
+        destinationSignature: order?.destination_signature ?? null, ...(deposit ? {
+            depositWallet: deposit.deposit_owner, depositAccount: deposit.deposit_account,
+            expectedAtoms: String(deposit.amount + deposit.fee_amount), feeAtoms: String(deposit.fee_amount),
+            expiresAt: deposit.expires_at,
+        } : {}) };
 }
 
 async function progress(rpc, wire, signature, height) {
@@ -190,18 +274,18 @@ export function bridgeService({ genesis, state, verify, serialize }) {
     }
 
     async function status() {
-        const { route, chain, holding, vault, db } = await client();
+        const { route, chain, holding, vault, db, deposits } = await client();
         const [demo, escrow] = await Promise.all([
             getAccount(chain, holding, finality, token), getAccount(chain, vault, finality, token),
         ]);
         const { exposure, redeemable } = availability(db);
-        return { ...route, lockedAtoms: exposure.toString(), redeemableAtoms: redeemable.toString(),
+        return { ...route, ...(deposits ? {
+            depositAddresses: true, depositFeeAtoms: deposits.feeAtoms, depositFeeWallet: deposits.feeWallet,
+        } : {}), lockedAtoms: exposure.toString(), redeemableAtoms: redeemable.toString(),
             vaultAtoms: escrow.amount.toString(), demoBalanceAtoms: demo.amount.toString(), recordRentAtoms: '0' };
     }
 
-    async function lock(source, input) {
-        const bridge = await client();
-        const { route, db } = bridge;
+    function orderInput(input) {
         const { amount, nonce } = amountAndNonce(input);
         let wallet;
         try {
@@ -209,13 +293,55 @@ export function bridgeService({ genesis, state, verify, serialize }) {
         } catch {
             fail(400, 'Invalid Falcon wallet address.');
         }
-        const scope = bridgeScope(route, source, wallet, String(amount), nonce);
+        return { wallet, amount, nonce };
+    }
+
+    async function openDeposit(input) {
+        const { route, deposits, db, mint } = await client();
+        if (!deposits) fail(503, 'Deposit addresses are unavailable for this route.');
+        const { wallet, amount, nonce } = orderInput(input);
+        const terms = { ...route, depositFeeAtoms: deposits.feeAtoms, depositFeeWallet: deposits.feeWallet };
+        const scope = addressDepositScope(terms, wallet, String(amount), nonce);
+        verify(input, scope);
+        const id = bridgeOrderId(scope);
+        const prior = db.prepare('SELECT * FROM address_deposits WHERE id = ?').get(id);
+        if (prior) return receipt(db.prepare('SELECT * FROM orders WHERE id = ?').get(id), prior);
+        if (db.prepare("SELECT 1 FROM address_deposits WHERE wallet = ? AND stage = 'awaiting-deposit'").get(wallet)) {
+            fail(409, 'This wallet already has a deposit address waiting for funds.');
+        }
+        if (BigInt(amount) + availability(db).exposure > BRIDGE_CAP) {
+            fail(409, 'This amount exceeds the available bridge reserve.');
+        }
+        const { publicKey: owner } = depositSigner(deposits.secret, id);
+        const expiresAt = Date.now() + depositLifetimeMs;
+        db.prepare(`INSERT INTO address_deposits (id, wallet, amount, fee_amount, fee_wallet, deposit_owner,
+            deposit_account, expires_at, stage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'awaiting-deposit')`).run(
+            id, wallet, amount, Number(deposits.feeAtoms), deposits.feeWallet, owner.toBase58(), ata(mint, owner).toBase58(), expiresAt,
+        );
+        return receipt(null, db.prepare('SELECT * FROM address_deposits WHERE id = ?').get(id));
+    }
+
+    function registerSource(db, id, source, wallet, amount, transfer) {
+        db.prepare(`INSERT INTO orders (id, source, wallet, amount, stage, source_wire, source_signature, source_height)
+            VALUES (?, ?, ?, ?, 'source-confirming', ?, ?, ?)`).run(
+            id, source, wallet, amount, Buffer.from(transfer.wire).toString('base64'), transfer.signature, transfer.height,
+        );
+    }
+
+    async function lock(source, input) {
+        const bridge = await client();
+        const { route, db, deposits } = bridge;
+        const { wallet, amount, nonce } = orderInput(input);
+        const fromSolana = source === 'solana';
+        const recipient = !fromSolana && input.recipient != null ? solanaRecipient(input.recipient).toBase58() : null;
+        const scope = bridgeScope(route, source, wallet, String(amount), nonce, recipient);
         verify(input, scope);
         const id = bridgeOrderId(scope);
         const previous = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
         if (previous) return receipt(previous);
 
-        const fromSolana = source === 'solana';
+        if (deposits && fromSolana) fail(409, 'Open a Solana deposit address for this route.');
+        if (deposits && !recipient) fail(400, 'Enter the wallet that should receive the Solana tokens.');
         const { exposure, redeemable } = availability(db);
         if (BigInt(amount) > (fromSolana ? BRIDGE_CAP - exposure : redeemable)) {
             fail(409, 'This amount exceeds the available bridge reserve.');
@@ -228,17 +354,64 @@ export function bridgeService({ genesis, state, verify, serialize }) {
         if (db.prepare('SELECT 1 FROM orders WHERE source_signature = ?').get(transfer.signature)) fail(409, 'This deposit is already registered.');
         const simulation = await sourceRpc.simulate(transfer.wire);
         if (simulation.err) fail(409, 'The source transaction failed simulation. Check funds and network fees.');
-        db.prepare(`INSERT INTO orders (id, source, wallet, amount, stage, source_wire, source_signature, source_height)
-            VALUES (?, ?, ?, ?, 'source-confirming', ?, ?, ?)`).run(
-            id, source, wallet, amount, Buffer.from(transfer.wire).toString('base64'), transfer.signature, transfer.height,
-        );
+        db.exec('BEGIN IMMEDIATE');
+        try {
+            registerSource(db, id, source, wallet, amount, transfer);
+            if (recipient) db.prepare('INSERT INTO solana_payouts VALUES (?, ?)').run(id, recipient);
+            db.exec('COMMIT');
+        } catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+        }
         return receipt(db.prepare('SELECT * FROM orders WHERE id = ?').get(id));
     }
 
     async function settle(input) {
         if (typeof input.record !== 'string' || !/^[0-9a-f]{64}$/.test(input.record)) fail(400, 'Invalid bridge order.');
         const { db } = await client();
-        return receipt(db.prepare('SELECT * FROM orders WHERE id = ?').get(input.record));
+        return receipt(db.prepare('SELECT * FROM orders WHERE id = ?').get(input.record),
+            db.prepare('SELECT * FROM address_deposits WHERE id = ?').get(input.record));
+    }
+
+    async function reconcileDeposit(bridge, deposit) {
+        const { db, deposits, chain, mint } = bridge;
+        const stage = value => db.prepare('UPDATE address_deposits SET stage = ? WHERE id = ?').run(value, deposit.id);
+        if (Date.now() >= deposit.expires_at) {
+            stage('expired');
+            return;
+        }
+        const authority = depositSigner(deposits.secret, deposit.id);
+        if (authority.publicKey.toBase58() !== deposit.deposit_owner
+            || ata(mint, authority.publicKey).toBase58() !== deposit.deposit_account) {
+            throw new Error('Deposit address does not match the signer');
+        }
+        let account;
+        try { account = await getAccount(chain, key(deposit.deposit_account), finality, token); }
+        catch (error) {
+            if (error instanceof TokenAccountNotFoundError) return;
+            throw error;
+        }
+        const expected = BigInt(deposit.amount + deposit.fee_amount);
+        if (!account.owner.equals(authority.publicKey) || !account.mint.equals(mint) || account.isFrozen || account.amount > expected) {
+            stage('review');
+            return;
+        }
+        if (account.amount < expected) return;
+        const transfer = await sweepDeposit(bridge, deposit, authority);
+        const simulation = await bridge.spl.simulate(transfer.wire);
+        if (simulation.err) {
+            stage('review');
+            return;
+        }
+        db.exec('BEGIN IMMEDIATE');
+        try {
+            registerSource(db, deposit.id, 'solana', deposit.wallet, deposit.amount, transfer);
+            stage('sweeping');
+            db.exec('COMMIT');
+        } catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+        }
     }
 
     async function reconcile(bridge, order) {
@@ -252,7 +425,9 @@ export function bridgeService({ genesis, state, verify, serialize }) {
             if (state === 'expired') changeStage('review');
             if (state !== 'complete') return;
             const destination = fromSolana ? bridge.native : bridge.spl;
-            const transfer = fromSolana ? await falconPayment(bridge, order) : await classicPayment(bridge, order.id, false, order.amount);
+            const recipient = db.prepare('SELECT recipient FROM solana_payouts WHERE id = ?').get(order.id)?.recipient;
+            const transfer = fromSolana ? await falconPayment(bridge, order)
+                : await classicPayment(bridge, order.id, false, order.amount, recipient ? key(recipient) : null);
             const simulation = await destination.simulate(transfer.wire);
             if (simulation.err) {
                 changeStage('review');
@@ -277,6 +452,18 @@ export function bridgeService({ genesis, state, verify, serialize }) {
         ticking = true;
         try {
             const bridge = await client();
+            if (bridge.deposits) {
+                await serialize(() => bridge.db.prepare(
+                    "UPDATE address_deposits SET stage = 'expired' WHERE stage = 'awaiting-deposit' AND expires_at <= ?",
+                ).run(Date.now()));
+                const deposits = bridge.db.prepare(
+                    "SELECT * FROM address_deposits WHERE stage = 'awaiting-deposit' ORDER BY rowid LIMIT 64",
+                ).all();
+                for (const deposit of deposits) {
+                    await serialize(() => reconcileDeposit(bridge, deposit))
+                        .catch(error => console.error(`Bridge deposit ${deposit.id}: ${error.message.slice(0, 180)}`));
+                }
+            }
             const pending = bridge.db.prepare(
                 "SELECT * FROM orders WHERE stage IN ('source-confirming', 'destination-confirming') ORDER BY rowid LIMIT 64",
             ).all();
@@ -293,5 +480,5 @@ export function bridgeService({ genesis, state, verify, serialize }) {
         }
     }, 1000);
     timer.unref();
-    return { status, lockSolana: input => lock('solana', input), lockQuantana: input => lock('quantana', input), settle };
+    return { status, openDeposit, lockSolana: input => lock('solana', input), lockQuantana: input => lock('quantana', input), settle };
 }

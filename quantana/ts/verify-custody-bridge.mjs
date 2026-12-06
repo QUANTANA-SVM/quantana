@@ -3,10 +3,15 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js';
+import {
+    createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAccount,
+    getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID,
+} from '@solana/spl-token';
 import { Wallet, Rpc } from './dist/sdk.js';
-import { QTA_RATIO } from './bridge-instructions.mjs';
+import { BRIDGE_DECIMALS, QTA_RATIO } from './bridge-instructions.mjs';
 import { connectLaunchpad } from './launchpad-client.mjs';
-import { authorize, bridgeOrderId, bridgeScope } from './web/proofs.mjs';
+import { addressDepositScope, authorize, bridgeOrderId, bridgeScope } from './web/proofs.mjs';
 import { bridgeDepositInstructions } from './web/bridge-deposit.mjs';
 
 const [state, launchpadPath, web, ...peerUrls] = process.argv.slice(2);
@@ -35,18 +40,23 @@ async function api(path, body, expected = 200) {
 const start = await api('');
 assert.equal(start.mint, config.mint);
 assert.equal(start.quantanaGenesis, config.quantanaGenesis);
+const addressMode = start.depositAddresses === true;
+assert(!addressMode || !resume, 'Run a new address deposit to verify its funding and treasury fee.');
+const forwardEndpoint = addressMode ? '/open-deposit' : '/lock-solana';
+const solanaRecipient = addressMode ? Keypair.generate().publicKey : null;
 
-function order(source, amount = testAmount) {
+function order(source, amount = testAmount, recipient = null) {
     const nonce = randomBytes(8).readBigUInt64LE().toString();
-    const scope = bridgeScope(start, source, wallet.address, amount, nonce);
-    const input = { ...authorize(wallet, scope), amount, nonce };
+    const scope = addressMode && source === 'solana' ? addressDepositScope(start, wallet.address, amount, nonce)
+        : bridgeScope(start, source, wallet.address, amount, nonce, recipient);
+    const input = { ...authorize(wallet, scope), amount, nonce, recipient };
     return { input, record: bridgeOrderId(scope) };
 }
 
 async function settle(record) {
     for (let attempt = 0; attempt < 160; attempt++) {
         const state = await api('/settle', { record });
-        assert(!['failed', 'review'].includes(state.stage), JSON.stringify(state));
+        assert(!['failed', 'review', 'expired'].includes(state.stage), JSON.stringify(state));
         if (state.stage === 'complete') return state;
         await sleep(1000);
     }
@@ -69,42 +79,90 @@ async function proven(rpc, signature, falcon) {
 const balance = async () => (await native.request('getBalance', [wallet.address, finalized])).value;
 const startBalance = await balance() - (resume ? testQta : 0);
 const outbound = order('solana');
-await api('/lock-solana', { ...outbound.input, amount: '1250001' }, 403);
-await api('/lock-solana', order('solana', '2000001').input, 400);
+await api(forwardEndpoint, { ...outbound.input, amount: '1250001' }, 403);
+await api(forwardEndpoint, order('solana', '2000001').input, 400);
+
+const chain = new Connection(config.solana, 'confirmed');
+const mint = new PublicKey(start.mint);
+const program = TOKEN_2022_PROGRAM_ID;
+const ata = owner => getAssociatedTokenAddressSync(mint, owner, false, program);
+const tokenBalance = async address => {
+    if (!await chain.getAccountInfo(address, 'finalized')) return 0n;
+    return (await getAccount(chain, address, 'finalized', program)).amount;
+};
+const fee = addressMode ? BigInt(start.depositFeeAtoms) : 0n;
+const treasury = fee ? ata(new PublicKey(start.depositFeeWallet)) : null;
+const treasuryStart = treasury ? await tokenBalance(treasury) : 0n;
+let fundingSignature;
 
 if (!resume) {
-    const locks = await Promise.all([api('/lock-solana', outbound.input), api('/lock-solana', outbound.input)]);
+    const locks = await Promise.all([api(forwardEndpoint, outbound.input), api(forwardEndpoint, outbound.input)]);
     assert.equal(locks[0].record, outbound.record);
-    assert.equal(locks[0].sourceSignature, locks[1].sourceSignature);
+    assert.deepEqual(locks[0], locks[1]);
+    if (addressMode) {
+        const quote = locks[0];
+        assert.equal(quote.stage, 'awaiting-deposit');
+        assert.equal(BigInt(quote.expectedAtoms), testAtoms + fee);
+        const owner = new PublicKey(quote.depositWallet);
+        const account = ata(owner);
+        assert.equal(quote.depositAccount, account.toBase58());
+        assert.equal(await chain.getBalance(owner, 'finalized'), 0);
+        assert.equal(quote.destinationSignature, null);
+        const values = JSON.parse(await readFile(join(state, 'solana-user-keypair.json'), 'utf8'));
+        const sender = Keypair.fromSecretKey(Uint8Array.from(values));
+        const lifetime = await spl.lifetime();
+        const tx = new Transaction({ feePayer: sender.publicKey, recentBlockhash: lifetime.blockhash }).add(
+            createAssociatedTokenAccountIdempotentInstruction(sender.publicKey, account, owner, mint, program),
+            createTransferCheckedInstruction(ata(sender.publicKey), mint, account, sender.publicKey,
+                BigInt(quote.expectedAtoms), BRIDGE_DECIMALS, [], program),
+        );
+        tx.sign(sender);
+        const wire = tx.serialize();
+        assert.equal((await spl.simulate(wire)).err, null);
+        fundingSignature = await spl.send(wire);
+        await spl.confirm(fundingSignature, 'finalized', 120_000);
+    }
     console.log(JSON.stringify({ queued: locks[0] }));
 }
 const out = await settle(resume ?? outbound.record);
 const outSolana = await proven(spl, out.sourceSignature, false);
 const outQuantana = await proven(native, out.destinationSignature, true);
+if (addressMode) {
+    assert.notEqual(fundingSignature, out.sourceSignature);
+    assert.equal(await chain.getBalance(new PublicKey(out.depositWallet), 'finalized'), 0);
+    assert.equal(await tokenBalance(new PublicKey(out.depositAccount)), 0n);
+    const sweep = await chain.getTransaction(out.sourceSignature, finalized);
+    const operator = JSON.parse(await readFile(join(state, 'solana-operator-keypair.json'), 'utf8'));
+    assert.equal(sweep.transaction.message.accountKeys[0].toBase58(), Keypair.fromSecretKey(Uint8Array.from(operator)).publicKey.toBase58());
+    assert.equal(sweep.transaction.message.accountKeys[1].toBase58(), out.depositWallet);
+    if (treasury) assert.equal(await tokenBalance(treasury), treasuryStart + fee);
+}
 assert.equal(await balance(), startBalance + testQta);
 const pending = await api('');
 assert.equal(BigInt(pending.vaultAtoms) - BigInt(start.vaultAtoms), resume ? 0n : testAtoms);
 
-const inbound = order('quantana');
+const inbound = order('quantana', testAmount, solanaRecipient?.toBase58());
 const wrong = await app.prepare(wallet, bridgeDepositInstructions(wallet.address, start.quantanaVault, '1249999', inbound.record));
 await api('/lock-quantana', { ...inbound.input, wire: Buffer.from(wrong.wire).toString('base64') }, 400);
 const deposit = await app.prepare(wallet, bridgeDepositInstructions(wallet.address, start.quantanaVault, testAmount, inbound.record));
 const reverseInput = { ...inbound.input, wire: Buffer.from(deposit.wire).toString('base64') };
+if (addressMode) await api('/lock-quantana', { ...reverseInput, recipient: start.testSolanaWallet }, 403);
 const reverse = await api('/lock-quantana', reverseInput);
 assert.equal(reverse.record, inbound.record);
 assert.equal(reverse.sourceSignature, deposit.signature);
 const back = await settle(inbound.record);
 const backSolana = await proven(spl, back.destinationSignature, false);
 const backQuantana = await proven(native, back.sourceSignature, true);
+if (solanaRecipient) assert.equal(await tokenBalance(ata(solanaRecipient)), testAtoms);
 assert.equal(await balance(), startBalance - backQuantana.fee);
 assert.deepEqual(await api('/lock-quantana', reverseInput), back);
-if (!resume) assert.deepEqual(await api('/lock-solana', outbound.input), out);
+if (!resume) assert.deepEqual(await api(forwardEndpoint, outbound.input), out);
 
 const end = await api('');
 for (const field of ['lockedAtoms', 'redeemableAtoms', 'vaultAtoms']) {
     assert.equal(BigInt(end[field]), BigInt(start[field]) - (resume ? testAtoms : 0n));
 }
-assert.equal(BigInt(end.demoBalanceAtoms), BigInt(start.demoBalanceAtoms) + (resume ? testAtoms : 0n));
+assert.equal(BigInt(end.demoBalanceAtoms), BigInt(start.demoBalanceAtoms) + (resume ? testAtoms : addressMode ? -testAtoms - fee : 0n));
 const replay = await Promise.all(peerUrls.map(async url => {
     const rpc = new Rpc(url);
     const deadline = Date.now() + 90_000;
@@ -120,5 +178,6 @@ const replay = await Promise.all(peerUrls.map(async url => {
 }));
 console.log(JSON.stringify({
     amount: '1.25', mint: start.mint, wallet: wallet.address, out, back,
+    ...(addressMode ? { fundingSignature, solanaRecipient: solanaRecipient.toBase58(), feeAtoms: fee.toString(), depositWalletSol: 0 } : {}),
     finality: { outSolana, outQuantana, backQuantana, backSolana }, replay,
 }, null, 2));

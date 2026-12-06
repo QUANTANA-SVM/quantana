@@ -178,9 +178,10 @@ createServer(async (req, res) => {
         }
         if (req.method === 'GET' && pathname === '/api/labels') return sendJson(res, 200, Object.fromEntries(labels));
         if (req.method === 'GET' && pathname === '/api/bridge') return sendJson(res, 200, await bridge.status());
-        if (req.method === 'POST' && ['/api/bridge/lock-solana', '/api/bridge/lock-quantana', '/api/bridge/settle'].includes(pathname)) {
+        if (req.method === 'POST' && ['/api/bridge/open-deposit', '/api/bridge/lock-solana', '/api/bridge/lock-quantana', '/api/bridge/settle'].includes(pathname)) {
             const input = await body(req);
             if (pathname.endsWith('/settle')) return sendJson(res, 200, await bridge.settle(input));
+            if (pathname.endsWith('/open-deposit')) return sendJson(res, 200, await serializeBridge(() => bridge.openDeposit(input)));
             const lock = pathname.endsWith('/lock-solana') ? bridge.lockSolana : bridge.lockQuantana;
             return sendJson(res, 200, await serializeBridge(() => lock(input)));
         }

@@ -331,6 +331,11 @@ nav > .bracket { display: inline-flex; }
 .bridge-output small { font-size: 14px; }
 .bridge-asset-wallet, .bridge-available { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; }
 .bridge-asset-wallet { margin-top: 6px; }
+.bridge-recipient { display: grid; gap: 6px; margin-top: 10px; font-size: 12px; }
+.bridge-recipient input { width: 100%; }
+.bridge-deposit { padding: 9px 12px; border: 1px solid var(--stroke); border-radius: 4px; background: var(--raised); }
+.bridge-deposit .mono { overflow-wrap: anywhere; }
+.bridge-deposit p { margin: 6px 0; }
 .bridge-available strong { color: var(--ink); font-family: var(--mono); }
 .bridge-copy { font-size: 11px; white-space: nowrap; }
 .bridge-switch { justify-self: center; min-width: 38px; min-height: 33px; color: var(--signal); border: 1px solid var(--stroke); background: var(--raised); }

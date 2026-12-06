@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowDownUp, ArrowRight, Check, Copy, Crosshair, Layers3, ShieldCheck } from 'lucide-react';
 import { Buffer } from 'buffer';
+import { PublicKey } from '@solana/web3.js';
 import { BRIDGE_CAP, BRIDGE_DECIMALS, QTA_RATIO } from '../bridge-instructions.mjs';
-import { authorize, bridgeOrderId, bridgeScope } from './proofs.mjs';
+import { addressDepositScope, authorize, bridgeOrderId, bridgeScope } from './proofs.mjs';
 import { bridgeDepositInstructions } from './bridge-deposit.mjs';
 
 const TOKEN = 10n ** BigInt(BRIDGE_DECIMALS);
@@ -12,6 +13,12 @@ const destination = source => source === 'solana' ? 'quantana' : 'solana';
 const minimum = (a, b) => a < b ? a : b;
 const short = value => `${value.slice(0, 6)}…${value.slice(-5)}`;
 const display = atoms => (Number(atoms) / Number(TOKEN)).toLocaleString('en-US', { maximumFractionDigits: 6 });
+const terminal = ['complete', 'failed', 'review', 'expired'];
+
+function validRecipient(value) {
+    try { return PublicKey.isOnCurve(new PublicKey(value).toBytes()); }
+    catch { return false; }
+}
 
 function storedTransfer(key) {
     try {
@@ -29,32 +36,40 @@ function CopyValue({ value, label }) {
     }}>{short(value)} {copied ? <Check size={13}/> : <Copy size={13}/>}</button>;
 }
 
-function NetworkAsset({ network, address, title, children }) {
+function NetworkAsset({ network, address, title, addressDeposit, children }) {
     const Icon = network === 'solana' ? Layers3 : Crosshair;
     return <div className="bridge-asset">
         <div className="bridge-asset-header"><Icon className={`bridge-asset-icon ${network}`} size={30}/><div><span className="muted">{title} · {networkName[network]}</span><strong>{assetName[network]}</strong></div></div>
         {children}
-        <div className="bridge-asset-wallet"><span>{network === 'solana' ? 'Local demo wallet' : 'Falcon wallet'}</span>{address ? <CopyValue key={address} value={address} label={`${network} wallet`}/> : <span>Wallet locked</span>}</div>
+        {(!addressDeposit || network === 'quantana') && <div className="bridge-asset-wallet"><span>{network === 'solana' ? 'Local demo wallet' : 'Falcon wallet'}</span>{address ? <CopyValue key={address} value={address} label={`${network} wallet`}/> : <span>Wallet locked</span>}</div>}
     </div>;
 }
 
 function TransferStatus({ transfer, working, wallet, retry, reset }) {
-    const { source, stage, amount, record, sourceSignature, destinationSignature } = transfer;
+    const { source, stage, amount, record, sourceSignature, destinationSignature, depositWallet, expectedAtoms, expiresAt } = transfer;
     const isComplete = stage === 'complete';
-    const stopped = stage === 'failed' || stage === 'review';
+    const stopped = terminal.includes(stage);
     const sourceLocked = isComplete || stage === 'destination-confirming';
+    const waiting = stage === 'awaiting-deposit';
     return <div className="bridge-progress" aria-live="polite">
-        <h2>{isComplete ? 'Transfer complete' : stage === 'review' ? 'Transfer needs review' : stage === 'failed' ? 'Deposit failed' : 'Transfer in progress'}</h2>
+        <h2>{isComplete ? 'Transfer complete' : waiting ? 'Send your deposit' : stage === 'review' ? 'Transfer needs review' : stage === 'expired' ? 'Deposit address expired' : stage === 'failed' ? 'Deposit failed' : 'Transfer in progress'}</h2>
         <p>{display(BigInt(amount))} {assetName[source]} → {display(BigInt(amount))} {assetName[destination(source)]}</p>
+        {waiting && <div className="bridge-deposit">
+            <p>Send exactly <strong>{display(BigInt(expectedAtoms))} TEST</strong> on Solana localnet to this wallet.</p>
+            <span className="mono">{depositWallet}</span>
+            <CopyValue value={depositWallet} label="deposit wallet"/>
+            <p className="muted small">Send before {new Date(expiresAt).toLocaleTimeString('en-US', { timeZoneName: 'short' })}. The bridge pays the SOL fee to collect your deposit.</p>
+        </div>}
         <ol className="bridge-steps">
-            <li data-done={sourceLocked}><div><strong>Lock on {networkName[source]}</strong><span>{working ? 'Submitting transaction…' : sourceLocked ? 'Finalized' : stage === 'source-confirming' ? 'Waiting for finality' : 'Checking for the source transaction'}</span></div>{sourceSignature && <CopyValue value={sourceSignature} label="source transaction"/>}</li>
+            <li data-done={sourceLocked}><div><strong>Lock on {networkName[source]}</strong><span>{working ? 'Submitting transaction…' : sourceLocked ? 'Finalized' : waiting ? 'Waiting for your deposit' : stopped ? 'Stopped' : stage === 'source-confirming' ? 'Waiting for finality' : 'Checking for the source transaction'}</span></div>{sourceSignature && <CopyValue value={sourceSignature} label="source transaction"/>}</li>
             <li data-done={isComplete}><div><strong>Release on {networkName[destination(source)]}</strong><span>{isComplete ? 'Finalized' : sourceLocked ? 'Waiting for finality' : 'Waiting for source lock'}</span></div>{destinationSignature && <CopyValue value={destinationSignature} label="destination transaction"/>}</li>
         </ol>
         <dl className="review-rows">
             <div><dt>Transfer ID</dt><dd><CopyValue value={record} label="transfer ID"/></dd></div>
         </dl>
         {stage === 'review' && <p className="muted small">Keep your transfer ID for support while the bridge checks the payout.</p>}
-        {isComplete || stopped ? <button className="secondary" type="button" onClick={reset}>New transfer <ArrowRight size={15}/></button>
+        {stage === 'expired' && <p className="muted small">If you already sent tokens, keep your transfer ID for support.</p>}
+        {stopped ? <button className="secondary" type="button" onClick={reset}>New transfer <ArrowRight size={15}/></button>
             : stage === 'source-missing' && !working && <button className="secondary" type="button" onClick={retry}>{wallet ? 'Retry source lock' : 'Open Falcon wallet'}</button>}
     </div>;
 }
@@ -65,15 +80,22 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
     const [route, setRoute] = useState(null);
     const [source, setSource] = useState('solana');
     const [input, setInput] = useState('');
+    const [recipientInput, setRecipientInput] = useState('');
     const [review, setReview] = useState(false);
     const [working, setWorking] = useState(false);
     const [error, setError] = useState('');
     const [routeError, setRouteError] = useState('');
     const amount = input ? (() => { try { return atoms(input, BRIDGE_DECIMALS); } catch { return 0n; } })() : 0n;
     const spendable = balance > 5_000n ? (balance - 5_000n) / QTA_RATIO : 0n;
+    const addressDeposit = Boolean(route?.depositAddresses);
+    const fromSolana = source === 'solana';
+    const recipient = addressDeposit && !fromSolana ? recipientInput.trim() : null;
+    const recipientReady = !addressDeposit || fromSolana || validRecipient(recipient);
+    const bridgeFee = addressDeposit && fromSolana ? BigInt(route.depositFeeAtoms) : 0n;
 
-    const available = route ? source === 'solana'
-        ? minimum(BRIDGE_CAP - BigInt(route.lockedAtoms), BigInt(route.demoBalanceAtoms))
+    const freeCapacity = route ? BRIDGE_CAP - BigInt(route.lockedAtoms) : 0n;
+    const available = route ? fromSolana
+        ? addressDeposit ? freeCapacity : minimum(freeCapacity, BigInt(route.demoBalanceAtoms))
         : minimum(BigInt(route.vaultAtoms), minimum(BigInt(route.redeemableAtoms), spendable))
         : 0n;
 
@@ -99,7 +121,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
     }, []);
 
     useEffect(() => {
-        if (!transfer || ['complete', 'failed', 'review'].includes(transfer.stage) || working) return;
+        if (!transfer || terminal.includes(transfer.stage) || working) return;
         let cancelled = false;
         let timer;
         const poll = async () => {
@@ -118,7 +140,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                     return;
                 }
                 if (update.stage !== 'source-missing') setError('');
-                if (['failed', 'review'].includes(update.stage)) return;
+                if (terminal.includes(update.stage)) return;
             } catch (err) {
                 if (!cancelled) setError(prettyError(err));
             }
@@ -135,7 +157,9 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
         setWorking(true); setError('');
         try {
             const fromSolana = draft.source === 'solana';
-            const scope = bridgeScope(route, draft.source, wallet.address, draft.amount, draft.nonce);
+            const scope = draft.addressDeposit
+                ? addressDepositScope(route, wallet.address, draft.amount, draft.nonce)
+                : bridgeScope(route, draft.source, wallet.address, draft.amount, draft.nonce, draft.recipient);
             const record = bridgeOrderId(scope);
             if (draft.record && draft.record !== record) throw new Error('The saved transfer belongs to a different bridge route.');
             const planned = { ...draft, record, stage: 'source-missing' };
@@ -147,8 +171,9 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
             save(planned);
             setReview(false);
             const proof = authorize(wallet, scope);
-            const result = await api(fromSolana ? '/api/bridge/lock-solana' : '/api/bridge/lock-quantana',
-                { ...proof, amount: draft.amount, nonce: draft.nonce, wire: planned.wire });
+            const endpoint = draft.addressDeposit ? 'open-deposit' : fromSolana ? 'lock-solana' : 'lock-quantana';
+            const result = await api(`/api/bridge/${endpoint}`,
+                { ...proof, amount: draft.amount, nonce: draft.nonce, wire: planned.wire, recipient: draft.recipient });
             if (result.record !== record) throw new Error('The bridge returned an unexpected transfer ID.');
             const { wire, ...stored } = planned;
             save({ ...stored, ...result });
@@ -160,8 +185,8 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
     }
 
     const target = destination(source);
-    const address = network => network === 'solana' ? route?.testSolanaWallet : wallet?.address;
-    const canReview = Boolean(app && route && !routeError && amount && (wallet ? amount <= available : amount <= BRIDGE_CAP));
+    const address = network => network === 'solana' ? addressDeposit ? recipient : route?.testSolanaWallet : wallet?.address;
+    const canReview = Boolean(app && route && !routeError && recipientReady && amount && (wallet ? amount <= available : amount <= BRIDGE_CAP));
     function startReview(event) {
         event.preventDefault();
         if (!wallet) { openWallet(); return; }
@@ -178,26 +203,32 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                     : review && wallet ? <div className="bridge-review">
                         <h2>Review transfer</h2>
                         <dl className="review-rows">
-                            <div><dt>You send</dt><dd>{display(amount)} {assetName[source]} · {networkName[source]}</dd></div>
+                            <div><dt>You send</dt><dd>{display(amount + bridgeFee)} {assetName[source]} · {networkName[source]}</dd></div>
                             <div><dt>You receive</dt><dd>{display(amount)} {assetName[target]} · {networkName[target]}</dd></div>
                             <div><dt>Recipient</dt><dd>{address(target)}</dd></div>
-                            <div><dt>Source fee payer</dt><dd>{address(source)}</dd></div>
-                            <div><dt>Bridge fee</dt><dd>0</dd></div>
+                            {(!fromSolana || !addressDeposit) && <div><dt>Source fee payer</dt><dd>{address(source)}</dd></div>}
+                            <div><dt>Bridge fee</dt><dd>{display(bridgeFee)} {assetName[source]}</dd></div>
                         </dl>
-                        <p className="muted small">{source === 'solana' ? 'The demo wallet pays the Solana network fee. Falcon‑512 authorizes the QTA payout.' : 'Your Falcon wallet signs the native QTA deposit and pays the Quantana network fee.'}</p>
+                        <p className="muted small">{fromSolana ? addressDeposit ? 'Falcon‑512 authorizes a deposit address for this transfer. Send TEST from your Solana wallet.' : 'The demo wallet pays the Solana network fee. Falcon‑512 authorizes the QTA payout.' : 'Your Falcon wallet signs the native QTA deposit and pays the Quantana network fee.'}</p>
                         <div className="bridge-review-actions"><button className="secondary" type="button" onClick={() => setReview(false)}>Edit</button><button type="button" className="primary" disabled={!canReview || working} onClick={() => submit({
-                            wallet: wallet.address, source, amount: amount.toString(),
+                            wallet: wallet.address, source, amount: amount.toString(), addressDeposit: addressDeposit && fromSolana, recipient,
                             nonce: crypto.getRandomValues(new BigUint64Array(1))[0].toString(),
                         })}>{source === 'solana' ? 'Authorize with Falcon‑512' : 'Sign with Falcon‑512'} <ArrowRight size={16}/></button></div>
                     </div>
                         : <form className="bridge-form" onSubmit={startReview}>
-                            <NetworkAsset network={source} address={address(source)} title="From">
-                                <label className="amount-box bridge-input"><span>Amount to send</span><strong><input aria-label="Bridge amount" placeholder="0.00" value={input} inputMode="decimal" onChange={event => setInput(event.target.value)}/><span>{assetName[source]}</span></strong></label>
+                            <NetworkAsset network={source} address={address(source)} title="From" addressDeposit={addressDeposit}>
+                                <label className="amount-box bridge-input"><span>{bridgeFee ? 'Amount before bridge fee' : 'Amount to send'}</span><strong><input aria-label="Bridge amount" placeholder="0.00" value={input} inputMode="decimal" onChange={event => setInput(event.target.value)}/><span>{assetName[source]}</span></strong></label>
                             </NetworkAsset>
                             <button className="icon-btn bridge-switch" type="button" aria-label="Reverse bridge direction" onClick={() => { setSource(target); setInput(''); setError(''); }}><ArrowDownUp size={18}/></button>
-                            <NetworkAsset network={target} address={address(target)} title="To">
+                            <NetworkAsset network={target} address={address(target)} title="To" addressDeposit={addressDeposit}>
                                 <div className="bridge-output"><span>You receive</span><strong>{amount ? display(amount) : '0.00'} <small>{assetName[target]}</small></strong></div>
+                                {addressDeposit && !fromSolana && <label className="bridge-recipient">
+                                    <span>Solana recipient wallet</span>
+                                    <input className="mono" value={recipientInput} onChange={event => setRecipientInput(event.target.value)}
+                                        placeholder="Paste a Solana address" autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={44}/>
+                                </label>}
                             </NetworkAsset>
+                            {recipientInput && !recipientReady && <p className="error">Enter a valid Solana wallet address.</p>}
                             <div className="bridge-available"><span>Available for this route</span><strong>{route && (source === 'solana' || wallet) ? `${display(available)} ${assetName[source]}` : '—'}</strong></div>
                             {input && !amount && <p className="error">Enter a positive amount with up to 6 decimal places.</p>}
                             {amount > available && route && wallet && <p className="error">{source === 'quantana' && amount > spendable
