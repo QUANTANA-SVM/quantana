@@ -68,6 +68,15 @@ rewrite('app/utils/env.ts', source => source.replace(
     "export const EXPLORER_BASE_URL = 'https://quantana.technology/explorer';",
 ));
 
+// Account navigation must not wait for the public Solana token registry.
+rewrite('app/utils/get-readable-title-from-address.ts', source => source
+    .replace(/^[\s\S]*?(?=export type AddressPageMetadataProps)/, '')
+    .replace(/    const \{ cluster: clusterParam \}[\s\S]*$/, '    return address;\n}\n'));
+rewrite('app/address/[address]/page.tsx', source => source
+    .replace('| Solana`', '| Quantana`')
+    .replace('on Solana`', 'on Quantana`'));
+
+
 // The upstream Solana schedules, MCP setup guide, and service terms do not describe Quantana.
 for (const file of ['app/feature-gates/page.tsx', 'app/mcp/start/page.tsx', 'app/tos/page.tsx']) {
     writeFileSync(file, "import { notFound } from 'next/navigation';\n\nexport default function UnavailablePage() {\n    notFound();\n}\n");
