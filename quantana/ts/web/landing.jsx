@@ -1,89 +1,89 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUpRight, Blocks, Braces, Copy, ShieldCheck } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, Copy } from 'lucide-react';
 import { createHeroLight } from './hero-light.mjs';
+import specimenImage from './landing-art/falcon-specimen.webp';
 
 const integers = new Intl.NumberFormat('en-US');
 const decimals = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const timeOf = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC', hourCycle: 'h23' });
 const number = (value, formatter = integers) => value == null ? '—' : formatter.format(value);
 
-function HeroLight() {
-    const ref = useRef(null);
+function HeroSpecimen() {
+    const figureRef = useRef(null);
+    const canvasRef = useRef(null);
+    const imageRef = useRef(null);
     useEffect(() => {
-        const canvas = ref.current;
-        const hero = canvas.parentElement;
+        const figure = figureRef.current;
+        const canvas = canvasRef.current;
+        const image = imageRef.current;
+        const hero = figure.closest('.network-hero');
+        const renderer = createHeroLight(canvas);
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
         const events = new AbortController();
         const passive = { passive: true, signal: events.signal };
-        let renderer, frame, lastFrame;
-        let elapsed = 0;
-        let visible = !('IntersectionObserver' in window);
-        let lost = false;
-        let width, height;
+        let frame = null;
+        let visible = true;
         let x = 0, y = 0, scroll = 0;
         let targetX = 0, targetY = 0, targetScroll = 0;
 
-        function animate(now) {
-            frame = requestAnimationFrame(animate);
-            if (lastFrame && now - lastFrame < 28) return;
-            const delta = lastFrame ? Math.min((now - lastFrame) / 1000, 0.06) : 0;
-            lastFrame = now;
-            elapsed += delta;
-            const blend = 1 - Math.exp(-delta * 9);
-            x += (targetX - x) * blend;
-            y += (targetY - y) * blend;
-            scroll += (targetScroll - scroll) * blend;
-            const growth = 1 - Math.pow(1 - Math.min(elapsed / 1.75, 1), 3);
-            renderer.draw(elapsed, growth * (1 - 0.12 * scroll), scroll, x, y);
-            canvas.dataset.ready = '';
+        function paint() {
+            renderer?.draw(x, y, scroll);
+            image.style.transform = `translate3d(${x * 9}px, ${y * 7 - scroll * 22}px, 0)`;
         }
 
-        function synchronize() {
-            if (lost || reduced.matches || navigator.connection?.saveData) {
-                delete canvas.dataset.ready;
-                cancelAnimationFrame(frame);
-                frame = undefined;
-                lastFrame = undefined;
-                return;
+        function tick() {
+            frame = null;
+            x += (targetX - x) * 0.16;
+            y += (targetY - y) * 0.16;
+            scroll += (targetScroll - scroll) * 0.16;
+            if (Math.abs(targetX - x) + Math.abs(targetY - y) + Math.abs(targetScroll - scroll) > 0.002) {
+                requestFrame();
+            } else {
+                [x, y, scroll] = [targetX, targetY, targetScroll];
             }
-            if (!visible || document.hidden) {
-                cancelAnimationFrame(frame);
-                frame = undefined;
-                lastFrame = undefined;
-                return;
+            paint();
+        }
+
+        function requestFrame() {
+            if (frame === null && visible && !document.hidden && !reduced.matches && !navigator.connection?.saveData) {
+                frame = requestAnimationFrame(tick);
             }
-            if (!renderer) {
-                try { renderer = createHeroLight(canvas); }
-                catch { lost = true; return; }
-                if (!renderer) { lost = true; return; }
-                renderer.resize(width, height);
-            }
-            if (frame === undefined) frame = requestAnimationFrame(animate);
         }
 
         function updateScroll() {
-            const rect = hero.getBoundingClientRect();
-            targetScroll = Math.min(1, Math.max(0, -rect.top / rect.height));
+            if (!visible || reduced.matches || navigator.connection?.saveData) return;
+            const { top, height } = hero.getBoundingClientRect();
+            targetScroll = Math.min(1, Math.max(0, -top / height));
+            requestFrame();
         }
+
         function resize() {
-            const rect = canvas.getBoundingClientRect();
-            if (!rect.width || !rect.height) return;
-            const density = Math.min(window.devicePixelRatio || 1, 1.25, 1440 / rect.width);
-            const previousWidth = width, previousHeight = height;
-            width = Math.max(1, Math.round(rect.width * density));
-            height = Math.max(1, Math.round(rect.height * density));
-            if (width !== previousWidth || height !== previousHeight) renderer?.resize(width, height);
-            updateScroll();
-            synchronize();
+            if (!renderer) return;
+            const { width, height } = figure.getBoundingClientRect();
+            if (!width || !height) return;
+            renderer.resize(width, height, Math.min(window.devicePixelRatio || 1, 1.5));
+            renderer.draw(x, y, scroll);
         }
+
         function followPointer(event) {
-            if (event.pointerType !== 'mouse') return;
-            targetX = (2 * event.clientX / window.innerWidth - 1) * 0.3;
-            targetY = (2 * event.clientY / window.innerHeight - 1) * 0.3;
+            if (event.pointerType !== 'mouse' || reduced.matches) return;
+            const { left, top, width, height } = hero.getBoundingClientRect();
+            targetX = (event.clientX - left) / width * 2 - 1;
+            targetY = (event.clientY - top) / height * 2 - 1;
+            requestFrame();
         }
-        function centerLight() {
-            targetX = 0;
-            targetY = 0;
+
+        function synchronize() {
+            if (!visible || document.hidden || reduced.matches) {
+                cancelAnimationFrame(frame);
+                frame = null;
+                if (reduced.matches) {
+                    x = y = scroll = targetX = targetY = targetScroll = 0;
+                    paint();
+                }
+            } else {
+                updateScroll();
+            }
         }
 
         const viewport = 'IntersectionObserver' in window ? new IntersectionObserver(([entry]) => {
@@ -91,26 +91,31 @@ function HeroLight() {
             synchronize();
         }) : null;
         const bounds = 'ResizeObserver' in window ? new ResizeObserver(resize) : null;
-        bounds?.observe(canvas);
-        viewport?.observe(hero);
+        viewport?.observe(figure);
+        bounds?.observe(figure);
         hero.addEventListener('pointermove', followPointer, passive);
-        hero.addEventListener('pointerleave', centerLight, passive);
+        hero.addEventListener('pointerleave', () => { targetX = targetY = 0; requestFrame(); }, passive);
         window.addEventListener('scroll', updateScroll, passive);
         window.addEventListener('resize', resize, passive);
         document.addEventListener('visibilitychange', synchronize, passive);
         reduced.addEventListener('change', synchronize, passive);
-        canvas.addEventListener('webglcontextlost', () => { lost = true; synchronize(); }, passive);
         resize();
         return () => {
             cancelAnimationFrame(frame);
             events.abort();
             viewport?.disconnect();
             bounds?.disconnect();
-            renderer?.dispose();
         };
     }, []);
 
-    return <canvas ref={ref} className="network-hero-canvas" aria-hidden="true"/>;
+    return <figure className="network-specimen" ref={figureRef}>
+        <div className="specimen-image" ref={imageRef}>
+            <img src={specimenImage} alt="" width="1440" height="960" fetchPriority="high"/>
+        </div>
+        <div className="specimen-grid" aria-hidden="true"/>
+        <canvas ref={canvasRef} className="network-hero-canvas" aria-hidden="true"/>
+        <figcaption className="specimen-caption mono">Falcon verification <code>Verify(pk, digest, σ)</code></figcaption>
+    </figure>;
 }
 
 function useLandingReveals(content) {
@@ -157,12 +162,12 @@ function useNetwork() {
 }
 
 function Metric({ label, value, detail }) {
-    return <div className="network-metric" data-reveal=""><dt>{label}</dt><dd>{value}</dd><p>{detail}</p></div>;
+    return <div className="network-metric" data-reveal=""><dt>{label}</dt><dd>{value}</dd><dd className="metric-detail">{detail}</dd></div>;
 }
 
 function BlockTable({ blocks, explorer }) {
     if (!blocks?.length) return <p className="block-empty">Recent finalized blocks will appear when the RPC supplies block data.</p>;
-    return <div className="block-scroll"><table className="block-table"><thead><tr><th>Slot</th><th>Blockhash</th><th>Transactions</th><th>Time (UTC)</th></tr></thead>
+    return <div className="block-scroll" role="region" aria-label="Latest finalized blocks" tabIndex={0}><table className="block-table"><thead><tr><th>Slot</th><th>Blockhash</th><th>Transactions</th><th>Time (UTC)</th></tr></thead>
         <tbody>{blocks.map(({ slot, hash, time, transactions }) => <tr key={slot}>
             <th scope="row"><a href={`${explorer}/block/${slot}`}>{integers.format(slot)} <ArrowUpRight size={12}/></a></th>
             <td><span title={hash}>{hash.slice(0, 10)}…{hash.slice(-6)}</span></td><td>{integers.format(transactions)}</td>
@@ -171,38 +176,32 @@ function BlockTable({ blocks, explorer }) {
     </table></div>;
 }
 
-function ProtocolCard({ variant, icon: Icon, title, description, children }) {
-    return <article className={`protocol-card protocol-card-${variant}`} data-reveal="">
-        <header><span className="protocol-icon" aria-hidden="true"><Icon size={23}/></span><h3>{title}</h3></header>
-        <p>{description}</p>
-        {children}
-    </article>;
-}
-
 function ProtocolFeatures() {
     return <div className="protocol-features">
-        <ProtocolCard variant="falcon" icon={ShieldCheck} title="Falcon‑512 authorization"
-            description="A 32-byte hash binds the account to its public key. Validators verify Falcon proofs and pass standard signer flags to programs.">
-            <dl className="protocol-visual proof-preview">
+        <article className="protocol-card protocol-card-falcon" data-reveal="">
+            <h3>Falcon‑512 authorization</h3>
+            <p>The wallet derives its 32‑byte address by hashing a domain tag and its Falcon public key. Quantana accepts off-curve results.</p>
+            <div className="protocol-derivation">
+                <code>SHA-256(domain ∥ pk)</code>
+                <span aria-hidden="true"><ArrowRight size={17}/></span>
+                <span>32‑byte address</span>
+            </div>
+            <dl className="protocol-sizes">
                 <div><dt>Public key</dt><dd>897 B</dd></div>
                 <div><dt>Padded signature</dt><dd>666 B</dd></div>
             </dl>
-        </ProtocolCard>
-        <ProtocolCard variant="svm" icon={Braces} title="Agave and SVM"
-            description="Run Anchor programs and SPL tokens. Version 1 transactions carry Falcon proofs in a dedicated instruction.">
-            <div className="protocol-visual">
-                <ul className="runtime-preview">
-                    <li>sBPF execution</li><li>Program-derived addresses</li><li>Cross-program invocation</li><li>Token‑2022</li>
-                </ul>
-            </div>
-        </ProtocolCard>
-        <ProtocolCard variant="validator" icon={Blocks} title="Validator cryptography"
-            description="Validator identities and votes use Ed25519. Gossip and transport also use classical cryptography.">
-            <div className="protocol-visual consensus-preview" aria-hidden="true">
-                <div className="consensus-track"><span/><span/><span/></div>
-                <div className="consensus-block"><Blocks size={24}/></div>
-            </div>
-        </ProtocolCard>
+        </article>
+        <article className="protocol-card protocol-card-svm" data-reveal="">
+            <h3>Agave and SVM</h3>
+            <p>Validators verify Falcon proofs and pass standard signer flags to programs. Run Anchor and SPL programs with familiar account semantics.</p>
+            <ul className="runtime-preview" aria-label="Supported capabilities">
+                <li>sBPF</li><li>PDA</li><li>CPI</li><li>Token‑2022</li>
+            </ul>
+        </article>
+        <article className="protocol-card protocol-card-validator" data-reveal="">
+            <h3>Validator cryptography</h3>
+            <p>Validator identities and votes use Ed25519. Gossip and transport use classical cryptography.</p>
+        </article>
     </div>;
 }
 
@@ -222,19 +221,19 @@ export function NetworkLanding({ follow, links }) {
 
     return <>
         <section className="network-hero" aria-labelledby="network-title">
-            <HeroLight/>
-            <div className="network-hero-copy">
-                <h1 id="network-title">Post-quantum.<br/>Built on SVM.</h1>
-                <p>Quantana is a Solana-compatible network with Falcon‑512 wallets and a native QTA coin.</p>
-            </div>
-            <div className="network-hero-actions">
-                <div className="hero-buttons">
-                    <a className="primary" href={explorer}><Blocks size={16}/> Open explorer</a>
-                    <a className="primary" href={links.launchpad} onClick={follow}><ArrowUpRight size={16}/> Open launchpad</a>
+            <div className="network-hero-inner">
+                <div className="network-hero-copy">
+                    <p className="network-state hero-status mono"><i data-live={snapshot?.healthy ?? false}/>{health}</p>
+                    <h1 id="network-title">Post-quantum<br/>signatures.</h1>
+                    <p className="hero-summary">Quantana is a Solana-compatible chain with Falcon‑512 wallets and native QTA.</p>
+                    <div className="hero-buttons">
+                        <a className="primary" href={explorer}>Open Explorer <ArrowUpRight size={16}/></a>
+                        <a className="hero-link" href={links.launchpad} onClick={follow}>Launchpad <ArrowRight size={15}/></a>
+                    </div>
                 </div>
-                <p className="hero-meta mono">{health} <span aria-hidden="true">|</span> Falcon‑512 <span aria-hidden="true">|</span> QTA</p>
-                <a className="hero-jump" href="#network"><span>Network overview</span><ArrowDown size={14}/></a>
+                <HeroSpecimen/>
             </div>
+            <a className="hero-jump mono" href="#network">Network activity <ArrowDown size={15}/></a>
         </section>
         <div className="network-content" ref={content}>
             <section id="network" aria-labelledby="live-heading">
