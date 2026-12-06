@@ -4,9 +4,7 @@ Open `http://127.0.0.1:4173/` on the computer running Quantana, or open [the hos
 
 Open `/board` for live coin artwork, King of the Hill, search, and filters. Use `/create` to launch a coin. Existing `/?market=<curve address>` links open their coin pages.
 
-The home and launchpad share the palette, typography, and controls from the [Raycast reference](https://styles.refero.design/style/3b6a17f0-3bdf-418c-a95e-0b89e5a8b2f8). The hero renders a lit object through diagonal ribbed glass in WebGL. Pointer movement turns the object and scrolling adjusts its depth and refraction. A still image covers reduced-motion and data saver modes, and rendering pauses offscreen. The protocol cards demonstrate Falcon proof sizes, SVM capabilities, and validator voting with the reference’s 300 ms vignette and button-rim transitions. Inter and Geist Mono are bundled through Fontsource.
-
-The board, coin page, and creation form retain their existing layouts and Quantana wallet integration.
+The Network page, Launchpad, Bridge, wallet, and Explorer share a near-black palette with pearl, dusty rose, and lavender accents. The WebGL hero renders a lit object through diagonal ribbed glass. Pointer movement turns the object and scrolling adjusts its depth and refraction. A tinted still image covers reduced-motion and data saver modes, and rendering pauses offscreen. The protocol cards demonstrate Falcon proof sizes, SVM capabilities, and validator voting with 300 ms transitions. Inter and Geist Mono are bundled through Fontsource for the web app.
 
 The board retains the featured-coin and card-grid flow adapted from the MIT-licensed [2024 Pump-style frontend](https://github.com/bharathbabu3017/pump-fun-clone-evm/tree/eb2684db482d28bb9b5d865f316fb6234e642655/frontend). See the [upstream MIT notice](ts/web/BOARD-LICENSE).
 
@@ -25,6 +23,23 @@ The server reads `quantana-state/launchpad/config.json`, verifies the RPC genesi
 For HTTPS access through a reverse proxy, set `QTA_WEB_PUBLIC_ORIGIN` to the exact browser origin, including its port. `QTA_WEB_PUBLIC_ORIGINS` accepts additional comma-separated HTTPS origins. The proxy must preserve the request's Host header. Install [the shared routes](local/nginx/quantana-site.conf) in `/etc/nginx/snippets` and [the IP deployment configuration](local/nginx/quantana-ip.conf) in `/etc/nginx/conf.d`. Quantana and Solana RPC listeners stay private. The site's restricted RPC proxy and the test bridge are served from the same HTTPS origin.
 
 For `quantana.technology`, install the [HTTP virtual host](local/nginx/quantana-domain-http.conf) in `/etc/nginx/conf.d` and create `/var/www/quantana-acme/.well-known/acme-challenge`. Once public DNS resolves to this server or a proxy that forwards the challenge, use `certbot certonly --webroot -w /var/www/quantana-acme -d quantana.technology`. Then install the [HTTPS virtual host](local/nginx/quantana-domain-https.conf) and add `https://quantana.technology` to `QTA_WEB_PUBLIC_ORIGINS`. Install the [renewal service](local/nginx/quantana-domain-renew.service) and [timer](local/nginx/quantana-domain-renew.timer) in `/etc/systemd/system`, then enable `quantana-domain-renew.timer`. The domain and IP have separate browser storage. Use the encrypted wallet backup to move an existing Falcon address between them.
+
+## App subdomains
+
+The apex serves the network overview. Launchpad serves the board at `https://launchpad.quantana.technology/`, with `/create` and `/?market=<curve address>` on that host. Bridge serves its form at `https://bridge.quantana.technology/`. Explorer serves `https://explorer.quantana.technology/explorer` and redirects its root there.
+
+1. Point the `launchpad`, `bridge`, and `explorer` DNS records at the Quantana server. Install [the HTTP virtual host](local/nginx/quantana-apps-http.conf) in `/etc/nginx/conf.d`.
+2. With the ACME challenge reachable on all three public hostnames, issue their certificate:
+
+   ```sh
+   certbot certonly --webroot -w /var/www/quantana-acme --cert-name quantana-apps \
+     -d launchpad.quantana.technology -d bridge.quantana.technology -d explorer.quantana.technology
+   ```
+
+3. Install [the TLS snippet](local/nginx/quantana-apps-tls.conf) in `/etc/nginx/snippets` and [the HTTPS virtual hosts](local/nginx/quantana-apps-https.conf) in `/etc/nginx/conf.d`. Validate with `nginx -t` and reload Nginx. Include the three new HTTPS origins in `QTA_WEB_PUBLIC_ORIGINS` along with the apex. Deploy the updated renewal service so the existing timer renews both certificates.
+4. Verify all three public routes and their same-origin RPC. Set `QTA_WEB_APP_SUBDOMAINS=1` on `quantana-web` and restart the service to update the apex navigation. Existing apex and direct-IP app URLs still work.
+
+Each HTTPS hostname has its own browser vault. Open the wallet on the original hostname and select **Download backup**. Use **Restore from file** and the same password on Launchpad or Bridge to keep the same Falcon address and balance. Pending operations and upload drafts stay on the hostname where they began.
 
 ## Explorer
 

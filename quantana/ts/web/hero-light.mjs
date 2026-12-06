@@ -19,7 +19,7 @@ uniform float scale;
 uniform float scroll;
 uniform vec2 tilt;
 
-const vec3 night = vec3(7, 8, 10) / 255.0;
+const vec3 night = vec3(6, 4, 6) / 255.0;
 mat3 rotateX(float angle) {
     float c = cos(angle), s = sin(angle);
     return mat3(1, 0, 0, 0, c, s, 0, -s, c);
@@ -69,10 +69,10 @@ void main() {
     float pattern = 0.5 + (cos(3.0 * surface.x + phase)
         + cos(surface.x * cos(phase) + surface.y * 5.0 * sin(phase) + phase)
         + sin(sqrt(dot(ripple, ripple) + 1.0) * 20.0 + phase)) / 6.0;
-    vec3 red = vec3(184, 2, 50) / 255.0;
-    vec3 pink = vec3(255, 122, 152) / 255.0;
-    vec3 white = vec3(244, 254, 255) / 255.0;
-    vec3 pigment = mix(mix(red, pink, clamp(2.0 * pattern, 0.0, 1.0)), white, clamp(2.0 * pattern - 1.0, 0.0, 1.0));
+    vec3 mauve = vec3(111, 81, 113) / 255.0;
+    vec3 rose = vec3(220, 178, 204) / 255.0;
+    vec3 pearl = vec3(255, 247, 232) / 255.0;
+    vec3 pigment = mix(mix(mauve, rose, clamp(2.0 * pattern, 0.0, 1.0)), pearl, clamp(2.0 * pattern - 1.0, 0.0, 1.0));
     vec3 light = vec3(-4.5, 5, 10) - rotation * point;
     float brightness = 0.25 + 3.9 * max(0.0, dot(rotation * normal, normalize(light))) / (1.0 + dot(light, light) / 49.0);
     vec3 linear = pow(pigment, vec3(3.0)) * brightness;
@@ -92,7 +92,7 @@ uniform float scroll;
 
 const vec2 diagonal = vec2(-0.7431448, -0.6691306);
 const vec2 along = vec2(-diagonal.y, diagonal.x);
-const vec3 night = vec3(7, 8, 10) / 255.0;
+const vec3 night = vec3(6, 4, 6) / 255.0;
 
 float grain(vec2 pixel) {
     uvec2 p = uvec2(pixel);
@@ -147,7 +147,7 @@ void main() {
     vec3 result = softenedLight(shifted + diagonal * offset, pitch, offset * 1.1);
     float maxValue = max(result.r, max(result.g, result.b));
     result += noise * 0.15 * smoothstep(0.035, 0.42, maxValue) * (1.0 - 0.45 * maxValue);
-    result = night + max(result - night, 0.0) * vec3(0.92, 0.49, 0.57);
+    result = night + max(result - night, 0.0) * vec3(0.98, 0.87, 0.93);
     float edges = smoothstep(0.0, 0.07, uv.x) * (1.0 - smoothstep(0.93, 1.0, uv.x));
     color = vec4(mix(night, clamp(result, 0.0, 1.0), edges), 1.0);
 }`;

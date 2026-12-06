@@ -1,6 +1,7 @@
 [Unit]
-Description=Renew the Quantana domain TLS certificate
+Description=Renew the Quantana domain and app TLS certificates
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/certbot renew --cert-name quantana.technology --quiet --deploy-hook "/usr/sbin/nginx -s reload"
+ExecStart=/bin/sh -c 'if [ -f /etc/letsencrypt/renewal/quantana-apps.conf ]; then exec /usr/bin/certbot renew --cert-name quantana-apps --quiet --deploy-hook "/usr/sbin/nginx -s reload"; fi'

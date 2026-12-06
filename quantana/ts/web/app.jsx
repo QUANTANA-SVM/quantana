@@ -8,6 +8,7 @@ import { authorize, faucetScope, labelScope } from './proofs.mjs';
 import { Board, identity, stage, TokenMark } from './board.jsx';
 import { Bridge } from './bridge.jsx';
 import { NetworkLanding } from './landing.jsx';
+import { BRIDGE_HOST, LAUNCHPAD_HOST, readRoute, siteLinks } from './site-routes.mjs';
 import { DESCRIPTION_LIMIT } from './coin-media.mjs';
 import { coinLinkFields, coinLinks } from './coin-links.mjs';
 import { prepareCoinImage } from './image-upload.mjs';
@@ -29,12 +30,8 @@ function exact(value, unit = QTA) {
 }
 const signedAmount = value => value < 0n ? `−${exact(-value)}` : exact(value);
 const short = value => value ? `${value.slice(0, 5)}…${value.slice(-4)}` : '—';
-const routeFromUrl = () => ({
-    home: location.pathname === '/' && !new URLSearchParams(location.search).has('market'),
-    create: location.pathname === '/create',
-    bridge: location.pathname === '/bridge',
-    market: new URLSearchParams(location.search).get('market'),
-});
+const routeFromUrl = () => readRoute(location);
+const separateWallet = [LAUNCHPAD_HOST, BRIDGE_HOST].includes(location.hostname);
 const key = value => new PublicKey(value);
 const launchSlot = genesis => `quantana:launch:v1:${genesis}`;
 const reviewSlot = genesis => `quantana:review:v1:${genesis}`;
@@ -95,8 +92,8 @@ function Curve({ sold }) {
             const x = t => inset + w * t;
             const y = t => 13 + h * (1 - (0.25 / ((1 - t / 2) ** 2) - 0.25) / 0.75);
             ctx.font = '10px ui-monospace, monospace';
-            ctx.fillStyle = '#83848a';
-            ctx.strokeStyle = '#292c40';
+            ctx.fillStyle = '#b9aab6';
+            ctx.strokeStyle = '#362a35';
             ctx.lineWidth = 1;
             for (let i = 0; i <= 3; i++) {
                 const level = 13 + h * i / 3;
@@ -110,16 +107,16 @@ function Curve({ sold }) {
             }
             const trace = end => { for (let i = 0; i <= 80; i++) { const t = end * i / 80; if (i) ctx.lineTo(x(t), y(t)); else ctx.moveTo(x(t), y(t)); } };
             const gradient = ctx.createLinearGradient(0, 8, 0, height - 21);
-            gradient.addColorStop(0, '#91dcf540'); gradient.addColorStop(1, '#91dcf500');
+            gradient.addColorStop(0, '#e7bdd940'); gradient.addColorStop(1, '#e7bdd900');
             ctx.beginPath(); trace(1); ctx.lineTo(x(1), y(0)); ctx.lineTo(x(0), y(0)); ctx.closePath();
             ctx.fillStyle = gradient; ctx.fill();
-            ctx.beginPath(); trace(1); ctx.strokeStyle = '#91dcf566'; ctx.lineWidth = 2; ctx.stroke();
+            ctx.beginPath(); trace(1); ctx.strokeStyle = '#e7bdd966'; ctx.lineWidth = 2; ctx.stroke();
             const p = Number(sold) / Number(CAP);
-            ctx.beginPath(); trace(p); ctx.strokeStyle = '#91dcf5'; ctx.lineWidth = 2.4; ctx.stroke();
-            ctx.setLineDash([3, 5]); ctx.strokeStyle = '#91dcf566'; ctx.lineWidth = 1;
+            ctx.beginPath(); trace(p); ctx.strokeStyle = '#e7bdd9'; ctx.lineWidth = 2.4; ctx.stroke();
+            ctx.setLineDash([3, 5]); ctx.strokeStyle = '#e7bdd966'; ctx.lineWidth = 1;
             ctx.beginPath(); ctx.moveTo(x(p), y(p)); ctx.lineTo(x(p), y(0)); ctx.stroke(); ctx.setLineDash([]);
-            ctx.beginPath(); ctx.arc(x(p), y(p), 9, 0, Math.PI * 2); ctx.fillStyle = '#91dcf534'; ctx.fill();
-            ctx.beginPath(); ctx.arc(x(p), y(p), 4, 0, Math.PI * 2); ctx.fillStyle = '#91dcf5'; ctx.fill();
+            ctx.beginPath(); ctx.arc(x(p), y(p), 9, 0, Math.PI * 2); ctx.fillStyle = '#e7bdd934'; ctx.fill();
+            ctx.beginPath(); ctx.arc(x(p), y(p), 4, 0, Math.PI * 2); ctx.fillStyle = '#e7bdd9'; ctx.fill();
         };
         const observer = new ResizeObserver(draw);
         observer.observe(canvas);
@@ -156,8 +153,8 @@ function Prices({ trades }) {
             const bottom = height - 31;
             const x = index => inset + (width - inset - 15) * (values.length > 1 ? index / (values.length - 1) : .5);
             const y = price => 16 + (bottom - 16) * (high - price) / (high - low);
-            ctx.fillStyle = '#a4a9be';
-            ctx.strokeStyle = '#292c40';
+            ctx.fillStyle = '#b9aab6';
+            ctx.strokeStyle = '#362a35';
             for (let i = 0; i <= 4; i++) {
                 const price = high - (high - low) * i / 4;
                 const row = y(price);
@@ -167,7 +164,7 @@ function Prices({ trades }) {
             ctx.fillText('Earlier', inset, height - 8);
             ctx.textAlign = 'right';
             ctx.fillText('Latest', width - 10, height - 8);
-            ctx.strokeStyle = '#91dcf5';
+            ctx.strokeStyle = '#e7bdd9';
             ctx.lineWidth = 2;
             ctx.beginPath();
             values.forEach((value, index) => {
@@ -175,7 +172,7 @@ function Prices({ trades }) {
                 else ctx.moveTo(x(index), y(value));
             });
             ctx.stroke();
-            ctx.fillStyle = '#91dcf5';
+            ctx.fillStyle = '#e7bdd9';
             values.forEach((value, index) => {
                 ctx.beginPath(); ctx.arc(x(index), y(value), 3, 0, Math.PI * 2); ctx.fill();
             });
@@ -254,6 +251,7 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
     return <Modal title={mode === 'restore' ? 'Restore wallet' : mode === 'unlock' ? 'Unlock wallet' : 'Create wallet'} close={() => { if (!busy) close(); }}>
         <form className="modal-form" onSubmit={submit}>
             <p className="muted">{mode === 'unlock' ? short(stored?.address) : 'Falcon‑512 signs transactions in your browser.'}</p>
+            {mode === 'create' && separateWallet && <p className="muted small">Already have a Quantana wallet? Restore its encrypted backup to use the same address here.</p>}
             {mode === 'restore' && <label>Backup file<input name="backup" type="file" accept=".json,application/json" required/></label>}
             <label>Password<input name="password" type="password" autoComplete={mode === 'create' ? 'new-password' : 'current-password'} minLength={mode === 'create' ? 10 : undefined} required placeholder={mode === 'create' ? 'At least 10 characters' : 'Wallet password'}/></label>
             {mode === 'create' && <label>Confirm password<input name="repeat" type="password" autoComplete="new-password" required/></label>}
@@ -264,7 +262,7 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
     </Modal>;
 }
 
-function LaunchCoinForm({ back, submit, busy, ready, pending, warning }) {
+function LaunchCoinForm({ board, back, submit, busy, ready, pending, warning }) {
     const [image, setImage] = useState(pending?.data.image ?? null);
     const [preparing, setPreparing] = useState(false);
     const [error, setError] = useState('');
@@ -292,7 +290,7 @@ function LaunchCoinForm({ back, submit, busy, ready, pending, warning }) {
     }
 
     return <section className="create-page" aria-labelledby="create-title">
-        <a className="bracket" href="/board" onClick={back}>Go back</a>
+        <a className="bracket" href={board} onClick={back}>Go back</a>
         <h1 id="create-title">Create a coin</h1>
         <form className="modal-form launch-form" onSubmit={event => { if (preparing || error) event.preventDefault(); else submit(event, image); }}>
             <label>Name<input name="name" placeholder="Coin name" minLength={2} maxLength={28} defaultValue={pending?.data.name} required/></label>
@@ -351,6 +349,8 @@ function quoteFor(market, pool, side, input) {
 function App() {
     const [app, setApp] = useState(null);
     const [config, setConfig] = useState(null);
+    const links = siteLinks(location, config?.appSubdomains);
+    const localBoard = location.hostname === LAUNCHPAD_HOST ? '/' : '/board';
     const [markets, setMarkets] = useState([]);
     const [ready, setReady] = useState(false);
     const [route, setRoute] = useState(routeFromUrl);
@@ -502,8 +502,10 @@ function App() {
 
     function follow(event) {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const target = new URL(event.currentTarget.href);
+        if (!busy && target.origin !== location.origin) return;
         event.preventDefault();
-        if (!busy) navigate(new URL(event.currentTarget.href).pathname);
+        if (!busy) navigate(target.pathname + target.search);
     }
 
     function done(signature, title) {
@@ -642,18 +644,18 @@ function App() {
 
     return <>
         <header className={`topbar${route.home ? ' topbar-home' : ''}`}><div className="topbar-inner">
-            <a className="brand" href="/" onClick={follow} aria-label="Quantana home"><span className="brand-icon"><Crosshair size={21}/></span>Quantana</a>
+            <a className="brand" href={links.home} onClick={follow} aria-label="Quantana home"><span className="brand-icon"><Crosshair size={21}/></span>Quantana</a>
             <nav aria-label="Main navigation">
-                <a aria-current={route.home ? 'page' : undefined} href="/" onClick={follow}>Network</a>
-                <a href="/explorer">Explorer</a>
-                <a aria-current={!route.home && !route.bridge ? 'page' : undefined} href="/board" onClick={follow}>Launchpad</a>
-                <a aria-current={route.bridge ? 'page' : undefined} href="/bridge" onClick={follow}>Bridge</a>
+                <a aria-current={route.home ? 'page' : undefined} href={links.home} onClick={follow}>Network</a>
+                <a href={links.explorer}>Explorer</a>
+                <a aria-current={!route.home && !route.bridge ? 'page' : undefined} href={links.launchpad} onClick={follow}>Launchpad</a>
+                <a aria-current={route.bridge ? 'page' : undefined} href={links.bridge} onClick={follow}>Bridge</a>
                 <button type="button" onClick={() => { if (requireWallet('send')) { setWarning(''); setModal('send'); } }}>Send QTA</button>
             </nav>
             <div className="top-actions"><button type="button" className="wallet-button" disabled={!config} onClick={() => { setWalletNext(null); setModal('wallet'); }}><WalletIcon size={15}/>{walletTitle}</button></div>
         </div></header>
         <main className={route.home ? 'network-page' : 'wrap'}>
-            {route.home && <NetworkLanding follow={follow}/>}
+            {route.home && <NetworkLanding links={links} follow={follow}/>}
             {!route.home && <>
             {connectionError && <p className="alert-bar" role="status">{connectionError}</p>}
             {pendingReview && !review && <div className="alert-bar" role="status"><span>Transaction awaiting confirmation</span>
@@ -662,10 +664,10 @@ function App() {
             {route.bridge ? config ? <Bridge app={app} api={api} atoms={atoms} balance={balances.native} genesis={config.genesis} wallet={wallet}
                 openWallet={() => requireWallet()} refreshWallet={refreshWalletData} prettyError={prettyError}/>
                 : <div className="empty"><h1>Bridge</h1><p>Connecting to Quantana…</p></div>
-                : route.create ? <LaunchCoinForm key={pendingLaunch?.address ?? 'new'} back={follow} busy={busy} ready={Boolean(app)} pending={pendingLaunch} warning={warning} submit={createMarket}/>
+                : route.create ? <LaunchCoinForm key={pendingLaunch?.address ?? 'new'} board={localBoard} back={follow} busy={busy} ready={Boolean(app)} pending={pendingLaunch} warning={warning} submit={createMarket}/>
                 : !active ? <Board coins={markets} open={setMarket} ready={ready} create={follow} controls={boardControls} onControls={setBoardControls}/>
                 : <>
-            <div className="coin-breadcrumb"><a className="bracket" href="/board" onClick={follow}>Go back</a>{market && <span>{display}</span>}</div>
+            <div className="coin-breadcrumb"><a className="bracket" href={localBoard} onClick={follow}>Go back</a>{market && <span>{display}</span>}</div>
             {market ? <div className="desk">
                 <section className="panel market-panel" aria-label="Selected coin">
                     <div className="market-head">

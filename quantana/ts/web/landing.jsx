@@ -6,7 +6,6 @@ const integers = new Intl.NumberFormat('en-US');
 const decimals = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const timeOf = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC', hourCycle: 'h23' });
 const number = (value, formatter = integers) => value == null ? '—' : formatter.format(value);
-const explorer = '/explorer';
 
 function HeroLight() {
     const ref = useRef(null);
@@ -161,7 +160,7 @@ function Metric({ label, value, detail }) {
     return <div className="network-metric" data-reveal=""><dt>{label}</dt><dd>{value}</dd><p>{detail}</p></div>;
 }
 
-function BlockTable({ blocks }) {
+function BlockTable({ blocks, explorer }) {
     if (!blocks?.length) return <p className="block-empty">Recent finalized blocks will appear when the RPC supplies block data.</p>;
     return <div className="block-scroll"><table className="block-table"><thead><tr><th>Slot</th><th>Blockhash</th><th>Transactions</th><th>Time (UTC)</th></tr></thead>
         <tbody>{blocks.map(({ slot, hash, time, transactions }) => <tr key={slot}>
@@ -184,16 +183,16 @@ function ProtocolCard({ variant, icon: Icon, title, href, follow, description, c
     </article>;
 }
 
-function ProtocolFeatures({ follow }) {
+function ProtocolFeatures({ follow, links }) {
     return <div className="protocol-features">
-        <ProtocolCard variant="falcon" icon={ShieldCheck} title="Falcon‑512 authorization" href={explorer}
+        <ProtocolCard variant="falcon" icon={ShieldCheck} title="Falcon‑512 authorization" href={links.explorer}
             description="A 32-byte hash binds the account to its public key. Validators verify Falcon proofs and pass standard signer flags to programs.">
             <dl className="protocol-visual proof-preview">
                 <div><dt>Public key</dt><dd>897 B</dd></div>
                 <div><dt>Padded signature</dt><dd>666 B</dd></div>
             </dl>
         </ProtocolCard>
-        <ProtocolCard variant="svm" icon={Braces} title="Agave and SVM" href="/board" follow={follow}
+        <ProtocolCard variant="svm" icon={Braces} title="Agave and SVM" href={links.launchpad} follow={follow}
             description="Run Anchor programs and SPL tokens. Version 1 transactions carry Falcon proofs in a dedicated instruction.">
             <div className="protocol-visual">
                 <ul className="runtime-preview">
@@ -201,7 +200,7 @@ function ProtocolFeatures({ follow }) {
                 </ul>
             </div>
         </ProtocolCard>
-        <ProtocolCard variant="validator" icon={Blocks} title="Validator cryptography" href="/bridge" follow={follow}
+        <ProtocolCard variant="validator" icon={Blocks} title="Validator cryptography" href={links.bridge} follow={follow}
             description="Validator identities, votes, gossip, and transport use classical cryptography. The test bridge uses Falcon on Quantana and Ed25519 on Solana.">
             <div className="protocol-visual consensus-preview" aria-hidden="true">
                 <div className="consensus-track"><span/><span/><span/></div>
@@ -211,7 +210,8 @@ function ProtocolFeatures({ follow }) {
     </div>;
 }
 
-export function NetworkLanding({ follow }) {
+export function NetworkLanding({ follow, links }) {
+    const { explorer } = links;
     const { snapshot, status } = useNetwork();
     const [copied, setCopied] = useState(false);
     const content = useRef(null);
@@ -234,7 +234,7 @@ export function NetworkLanding({ follow }) {
             <div className="network-hero-actions">
                 <div className="hero-buttons">
                     <a className="primary" href={explorer}><Blocks size={16}/> Open explorer</a>
-                    <a className="primary" href="/board" onClick={follow}><ArrowUpRight size={16}/> Open launchpad</a>
+                    <a className="primary" href={links.launchpad} onClick={follow}><ArrowUpRight size={16}/> Open launchpad</a>
                 </div>
                 <p className="hero-meta mono">{health} <span aria-hidden="true">|</span> Falcon‑512 <span aria-hidden="true">|</span> QTA</p>
                 <a className="hero-jump" href="#network"><span>Network overview</span><ArrowDown size={14}/></a>
@@ -253,12 +253,12 @@ export function NetworkLanding({ follow }) {
                 </dl>
                 <div className="network-blocks" data-reveal="">
                     <div className="network-blocks-head"><h3>Latest finalized blocks</h3><a href={explorer}>Open explorer <ArrowUpRight size={15}/></a></div>
-                    <BlockTable blocks={snapshot?.blocks}/>
+                    <BlockTable blocks={snapshot?.blocks} explorer={explorer}/>
                 </div>
             </section>
             <section id="protocol" aria-labelledby="protocol-heading">
                 <div className="network-heading" data-reveal=""><div><h2 id="protocol-heading">Protocol</h2><p>Signature verification at the validator, with the standard SVM execution model.</p></div></div>
-                <ProtocolFeatures follow={follow}/>
+                <ProtocolFeatures follow={follow} links={links}/>
                 <dl className="protocol-data" data-reveal="">
                     <div><dt>Native asset</dt><dd>QTA · 9 decimals</dd></div>
                     <div><dt>Runtime version</dt><dd>{snapshot?.version ?? '—'}</dd></div>
@@ -269,7 +269,7 @@ export function NetworkLanding({ follow }) {
                     }}><Copy size={14}/></button>}{copied && <span role="status">Copied</span>}</dd></div>
                 </dl>
             </section>
-            <footer className="network-footer"><a href="/" onClick={follow}>Quantana</a><p className="mono">Experimental testnet <span aria-hidden="true">|</span> QTA has no market value</p><a href="/bridge" onClick={follow}>Test bridge <ArrowRight size={14}/></a></footer>
+            <footer className="network-footer"><a href={links.home} onClick={follow}>Quantana</a><p className="mono">Experimental testnet <span aria-hidden="true">|</span> QTA has no market value</p><a href={links.bridge} onClick={follow}>Test bridge <ArrowRight size={14}/></a></footer>
         </div>
     </>;
 }

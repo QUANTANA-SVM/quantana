@@ -13,6 +13,7 @@ import { recentTrades } from './trade-history.mjs';
 import { bridgeService } from './bridge-service.mjs';
 import { networkSnapshot } from './network.mjs';
 import { explorerCommand } from './explorer-rpc.mjs';
+import { isAppPage } from './site-routes.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const state = resolve(process.env.QTA_WEB_STATE ?? join(root, 'quantana-state/web'));
@@ -25,6 +26,7 @@ if (!programs.every(program => program?.executable)) throw new Error('Launchpad 
 const port = Number(process.env.QTA_WEB_PORT ?? 4173);
 const origin = `http://127.0.0.1:${port}`;
 const originsByHost = new Map([[new URL(origin).host, origin]]);
+const appSubdomains = process.env.QTA_WEB_APP_SUBDOMAINS === '1';
 const publicOrigins = [process.env.QTA_WEB_PUBLIC_ORIGIN, ...(process.env.QTA_WEB_PUBLIC_ORIGINS ?? '').split(',')];
 for (const value of publicOrigins) {
     const publicOrigin = value?.trim();
@@ -165,7 +167,7 @@ createServer(async (req, res) => {
             return sendJson(res, 200, snapshot);
         }
         if (req.method === 'GET' && pathname === '/api/config') {
-            return sendJson(res, 200, { genesis, launchpad, raydium, admin, fee, faucet: Boolean(faucet), drip: drip.toString() });
+            return sendJson(res, 200, { genesis, launchpad, raydium, admin, fee, faucet: Boolean(faucet), drip: drip.toString(), appSubdomains });
         }
         if (req.method === 'GET' && pathname === '/api/labels') return sendJson(res, 200, Object.fromEntries(labels));
         if (req.method === 'GET' && pathname === '/api/bridge') return sendJson(res, 200, await bridge.status());
@@ -308,7 +310,7 @@ createServer(async (req, res) => {
             });
             return sendJson(res, 200, result);
         }
-        const appPage = ['/', '/board', '/create', '/bridge'].includes(pathname);
+        const appPage = isAppPage(new URL(requestOrigin).hostname, pathname);
         if (req.method === 'GET' && (appPage || pathname === '/BOARD-LICENSE.txt' || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?|png|webp)$/.test(pathname))) {
             const name = appPage ? 'index.html' : pathname.slice(1);
             let bytes;

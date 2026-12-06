@@ -22,7 +22,35 @@ const config = 'next.config.mjs';
 const cluster = 'app/entities/cluster/lib/cluster.ts';
 const programs = 'app/utils/programs.ts';
 const layout = 'app/layout.tsx';
+const styles = 'app/styles/styles.css';
+const theme = 'tailwind.config.ts';
 const upstream = file => execFileSync('git', ['show', `HEAD:${file}`], { encoding: 'utf8' });
+writeFileSync(styles, upstream(styles)
+    .replace('--background: oklch(21.6% 0.0081 169.6)', '--background: #050405')
+    .replace('--foreground: oklch(1 0 0)', '--foreground: #fff5ee')
+    .replace('--accent: #13d89b', '--accent: #e7bdd9')
+    .replaceAll('#141816', '#171218')
+    .replaceAll('#698582', '#b9aab6')
+    .replaceAll('#2b8a6e', '#e7bdd9'));
+const palette = {
+    '#141816': '#171218',
+    '#1e2423': '#180f18',
+    '#282d2b': '#302531',
+    '#343a37': '#3a2b3a',
+    '#132a46': '#251a27',
+    '#1dd79b': '#e7bdd9',
+    '#33a382': '#dab0cd',
+    '#2b8a6e': '#fff5ee',
+    '#698582': '#b9aab6',
+    '#86b8b6': '#c8b3c2',
+    '#e5ebe9': '#fff5ee',
+};
+writeFileSync(theme, upstream(theme)
+    .replace(/#[\da-fA-F]{6}\b/g, color => palette[color] ?? color)
+    .replace(/('(?:heavy-metal|outer-space|accent)': \{)([\s\S]*?)(\n                \},)/g, (_, open, scale, close) => {
+        const chroma = open.includes('accent') ? 0.065 : 0.016;
+        return open + scale.replace(/oklch\(([\d.]+%) [\d.]+ [\d.]+\)/g, `oklch($1 ${chroma} 327)`) + close;
+    }));
 writeFileSync(config, upstream(config)
     .replace('const nextConfig = {', "const nextConfig = {\n    basePath: '/explorer',\n    experimental: { cpus: 2 },")
     .replace("process.env.NODE_ENV === 'production' ? '.next' : '.next-dev'", "process.env.QTA_EXPLORER_DIST_DIR || (process.env.NODE_ENV === 'production' ? '.next' : '.next-dev')"));
