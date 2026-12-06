@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp, Dice5,
+import { Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp, Dice1, Dice2, Dice3, Dice4, Dice5, Dice6,
     Copy, Crosshair, ImagePlus, LockKeyhole, ShieldCheck, Wallet as WalletIcon, X } from 'lucide-react';
 import { PublicKey, SystemProgram } from '@solana/web3.js';
 import { CAP, MIGRATION_RENT_BUDGET, QTA, connectLaunchpad, reserveAt } from '../launchpad-client.mjs';
@@ -20,6 +20,7 @@ import './app.css';
 import './landing-motion.css';
 
 const TOK = 1_000_000n;
+const diceFaces = [Dice1, Dice2, Dice3, Dice4, Dice5, Dice6];
 const fee = QTA;
 const migrationReserve = reserveAt(CAP);
 const capTokens = Number(CAP / TOK);
@@ -225,6 +226,7 @@ function RecentTrades({ history, symbol }) {
 function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, close, perform, refresh, continueToSend }) {
     const [mode, setMode] = useState(storedVault() ? 'unlock' : 'create');
     const [code, setCode] = useState('');
+    const [face, setFace] = useState(4);
     const [saved, setSaved] = useState(false);
     const [copied, setCopied] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -232,6 +234,11 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
     const [claimStatus, setClaimStatus] = useState('');
     const stored = storedVault();
     const defaultMode = stored ? 'unlock' : 'create';
+    const RecoveryDie = diceFaces[face];
+    function rollCode() {
+        setFace(crypto.getRandomValues(new Uint8Array(1))[0] % diceFaces.length);
+        setCode(newRecoveryCode());
+    }
     const changeMode = next => {
         setMode(next); setCode(''); setSaved(false); setCopied(false); setError('');
     };
@@ -286,7 +293,8 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
             {mode === 'unlock' && <p className="muted mono">{short(stored?.address)}</p>}
             {mode === 'create' ? code ? <>
                 <p className="muted">Save this recovery code. Anyone who has it can access your wallet.</p>
-                <output className="wallet-code mono" aria-label="Generated recovery code">{code}</output>
+                <div className="wallet-code"><RecoveryDie className="wallet-die" size={23} aria-hidden="true"/>
+                    <output className="mono" aria-label="Generated recovery code">{code}</output></div>
                 <div className="wallet-actions">
                     <button className="secondary" type="button" disabled={busy} onClick={() => downloadRecoveryCode(code)}><ArrowDownToLine size={16}/> Download code</button>
                     <button className="secondary" type="button" disabled={busy} onClick={async () => {
@@ -301,7 +309,7 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
                     spellCheck={false} required placeholder={credentialLabel === 'Recovery code' ? 'QTA1-…' : undefined}/></label>
             </>}
             {error && <p className="error" role="alert">{error}</p>}
-            {mode === 'create' && !code ? <button type="button" className="primary" onClick={() => setCode(newRecoveryCode())}>
+            {mode === 'create' && !code ? <button type="button" className="primary" onClick={rollCode}>
                 Generate recovery code <Dice5 size={18}/></button>
                 : <button type="submit" className="primary" disabled={busy || (mode === 'create' && !saved)}>
                     {busy ? 'Working…' : mode === 'unlock' ? 'Unlock' : mode === 'create' ? 'Create Falcon wallet' : 'Restore'} <ArrowRight size={17}/></button>}
@@ -764,7 +772,7 @@ function App() {
                             <div className="quote-lines">
                                 <div><span>Estimated receive</span><b>{validQuote ? `${exact(validQuote.get, validQuote.outputUnit)} ${receiveUnit}` : '—'}</b></div>
                                 <div><span>{market.pool ? 'Raydium fee' : 'Launchpad fee'}</span><b>{market.pool ? pool ? `${fmt.format(Number(pool.tradeFeeRate) / 10_000)}%` : '—' : '1 QTA'}</b></div>
-                                {!market.pool && <div><span>{side === 'buy' ? 'Estimated total' : 'Estimated after fee'}</span><b>{validQuote
+                                {!market.pool && <div><span>{side === 'buy' ? 'Estimated total' : 'Estimated after fee'}</span><b className={side === 'sell' && validQuote?.get < fee ? 'negative' : undefined}>{validQuote
                                     ? `${side === 'buy' ? exact(validQuote.pay + fee) : signedAmount(validQuote.get - fee)} QTA` : '—'}</b></div>}
                             </div>
                             {tradeError && <div className="error small" role="status">{tradeError}</div>}

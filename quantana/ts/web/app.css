@@ -97,6 +97,7 @@ nav > [aria-current=page] { color: var(--signal); }
 .quote-lines { display: grid; gap: 8px; padding: 13px 0; font-size: 12px; }
 .quote-lines > div { display: flex; justify-content: space-between; color: var(--muted); gap: 8px; }
 .quote-lines b { color: var(--ink); text-align: right; font: 600 11px var(--mono); }
+.quote-lines b.negative { color: var(--danger); }
 .order-submit { width: 100%; justify-content: space-between; margin-top: 2px; }
 .signer-note, .unwrap { color: var(--muted); display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 12px; font-size: 11px; }
 .signer-note svg { color: var(--signal); }
@@ -137,7 +138,9 @@ dialog::backdrop { background: #080509de; }
 .copy-row span { overflow-wrap: anywhere; }
 .wallet-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .wallet-actions button { min-height: 36px; }
-.wallet-code { display: block; padding: 12px; border: 1px solid var(--stroke); border-radius: 6px; background: var(--raised); color: var(--signal); overflow-wrap: anywhere; user-select: all; }
+.wallet-code { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--stroke); border-radius: 6px; background: var(--raised); color: var(--signal); }
+.wallet-code output { min-width: 0; overflow-wrap: anywhere; user-select: all; }
+.wallet-die { flex: none; }
 .modal-form .wallet-saved { display: flex; align-items: center; gap: 8px; }
 .modal-form .wallet-saved input { width: auto; margin: 0; accent-color: var(--signal); }
 .toast { position: fixed; bottom: 20px; right: 20px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--stroke); background: var(--raised); border-radius: 7px; padding: 8px 10px; box-shadow: 0 4px 24px #0005; color: var(--signal); z-index: 5; }
@@ -173,6 +176,11 @@ dialog::backdrop { background: #080509de; }
 }
 @media (prefers-reduced-motion: no-preference) {
     button { transition: background-color 120ms, color 120ms, border-color 120ms; }
+    .wallet-die { animation: wallet-roll 360ms ease-out both; }
+}
+@keyframes wallet-roll {
+    from { transform: rotate(-120deg) scale(.65); opacity: .4; }
+    to { transform: rotate(0) scale(1); opacity: 1; }
 }
 
 .bracket { color: var(--signal); font: 650 12px var(--mono); }
