@@ -21,6 +21,7 @@ import {
 const ADDRESS_DOMAIN = 'quantana:falcon512:address:v1';
 const SIGNING_DOMAIN = 'quantana:falcon512:transaction:v1';
 const COMMITMENT_DOMAIN = 'quantana:falcon512:proof:v1';
+const RECOVERY_DOMAIN = 'quantana:falcon512:recovery:v1';
 const KEY_FORMAT = 'quantana-falcon-padded-512-v1';
 const MAGIC = Buffer.from('QF01');
 const PUBLIC_KEY_BYTES = 897;
@@ -69,6 +70,22 @@ export class Wallet {
             const keys = falcon512padded.keygen();
             const address = addressFromFalconKey(keys.publicKey);
             if (address) return new Wallet(address, keys);
+        }
+    }
+
+    static fromRecoverySeed(seed: Uint8Array): Wallet {
+        if (seed.length !== 32) throw new Error('Expected a 32-byte recovery seed');
+        for (let attempt = 0; ; attempt++) {
+            const expanded = sha512.create().update(Buffer.from(RECOVERY_DOMAIN)).update(seed)
+                .update(Buffer.from(String(attempt))).digest();
+            try {
+                const keys = falcon512padded.keygen(expanded.subarray(0, 48));
+                const address = addressFromFalconKey(keys.publicKey);
+                if (address) return new Wallet(address, keys);
+                keys.secretKey.fill(0);
+            } finally {
+                expanded.fill(0);
+            }
         }
     }
 

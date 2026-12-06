@@ -30,3 +30,12 @@ test('rejects wallet files with mismatched key material', () => {
     const other = Wallet.generate();
     assert.throws(() => Wallet.import({ ...wallet.export(), secret_key: other.export().secret_key }), /do not match/);
 });
+
+test('a recovery seed always restores the same off-curve Falcon wallet', () => {
+    const seed = new Uint8Array(32).fill(42);
+    const wallet = Wallet.fromRecoverySeed(seed);
+    assert.equal(wallet.address, 'HkMgBaHajbjHMZQRwKWPkcgU4yw8WecQ15C2PnL3bCWJ');
+    assert.deepEqual(Wallet.fromRecoverySeed(seed).export(), wallet.export());
+    assert.equal(Wallet.import(wallet.export()).address, wallet.address);
+    assert.throws(() => Wallet.fromRecoverySeed(new Uint8Array(31)), /32-byte recovery seed/);
+});

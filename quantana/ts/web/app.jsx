@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp,
+import { Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp, Dice5,
     Copy, Crosshair, ImagePlus, LockKeyhole, ShieldCheck, Wallet as WalletIcon, X } from 'lucide-react';
 import { PublicKey, SystemProgram } from '@solana/web3.js';
 import { CAP, MIGRATION_RENT_BUDGET, QTA, connectLaunchpad, reserveAt } from '../launchpad-client.mjs';
@@ -8,11 +8,12 @@ import { authorize, faucetScope, labelScope } from './proofs.mjs';
 import { Board, identity, stage, TokenMark } from './board.jsx';
 import { Bridge } from './bridge.jsx';
 import { NetworkLanding } from './landing.jsx';
-import { BRIDGE_HOST, LAUNCHPAD_HOST, readRoute, siteLinks } from './site-routes.mjs';
+import { LAUNCHPAD_HOST, readRoute, siteLinks } from './site-routes.mjs';
 import { DESCRIPTION_LIMIT } from './coin-media.mjs';
 import { coinLinkFields, coinLinks } from './coin-links.mjs';
 import { prepareCoinImage } from './image-upload.mjs';
-import { downloadVault, makeVault, restoreVault, storedVault, unlockVault } from './vault.mjs';
+import { budgetToFinishCurve, buyForBudget } from './curve-quote.mjs';
+import { downloadRecoveryCode, downloadVault, hasRecoveryCode, makeVault, newRecoveryCode, restoreVault, storedVault, unlockVault } from './vault.mjs';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/geist-mono/wght.css';
 import './app.css';
@@ -20,6 +21,8 @@ import './landing-motion.css';
 
 const TOK = 1_000_000n;
 const fee = QTA;
+const migrationReserve = reserveAt(CAP);
+const capTokens = Number(CAP / TOK);
 const emptyBalances = { native: 0n, wrapped: 0n, tokens: 0n };
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 const format = (atoms, unit = QTA) => fmt.format(Number(atoms) / Number(unit));
@@ -29,9 +32,9 @@ function exact(value, unit = QTA) {
     return fraction ? `${whole}.${fraction}` : whole;
 }
 const signedAmount = value => value < 0n ? `−${exact(-value)}` : exact(value);
+const inputAmount = (value, unit = QTA) => exact(value, unit).replaceAll(',', '');
 const short = value => value ? `${value.slice(0, 5)}…${value.slice(-4)}` : '—';
 const routeFromUrl = () => readRoute(location);
-const separateWallet = [LAUNCHPAD_HOST, BRIDGE_HOST].includes(location.hostname);
 const key = value => new PublicKey(value);
 const launchSlot = genesis => `quantana:launch:v1:${genesis}`;
 const reviewSlot = genesis => `quantana:review:v1:${genesis}`;
@@ -88,23 +91,32 @@ function Curve({ sold }) {
             ctx.scale(scale, scale);
             const inset = width < 400 ? 47 : 54;
             const w = width - inset - 21;
-            const h = height - 46;
+            const top = 27;
+            const h = height - top - 31;
             const x = t => inset + w * t;
-            const y = t => 13 + h * (1 - (0.25 / ((1 - t / 2) ** 2) - 0.25) / 0.75);
+            const y = t => top + h * (1 - (0.25 / ((1 - t / 2) ** 2) - 0.25) / 0.75);
             ctx.font = '10px ui-monospace, monospace';
             ctx.fillStyle = '#b9aab6';
             ctx.strokeStyle = '#362a35';
             ctx.lineWidth = 1;
             for (let i = 0; i <= 3; i++) {
-                const level = 13 + h * i / 3;
+                const level = top + h * i / 3;
                 ctx.beginPath(); ctx.moveTo(inset, level); ctx.lineTo(width - 20, level); ctx.stroke();
                 ctx.fillText(['0.020','0.015','0.010','0.005'][i], 0, level + 3);
             }
             for (let i = 0; i <= 4; i++) {
                 const point = x(i / 4);
-                ctx.beginPath(); ctx.moveTo(point, 13); ctx.lineTo(point, 13 + h); ctx.stroke();
-                ctx.fillText(String(i * 250), point - (i ? 10 : 2), height - 9);
+                ctx.beginPath(); ctx.moveTo(point, top); ctx.lineTo(point, top + h); ctx.stroke();
+                ctx.fillText(String(i * capTokens / 4), point - (i ? 10 : 2), height - 9);
             }
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = '#e7bdd9';
+            ctx.beginPath(); ctx.moveTo(x(1), top); ctx.lineTo(x(1), top + h); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.textAlign = 'right';
+            ctx.fillStyle = '#f0dce8';
+            ctx.fillText('Raydium migration ↓', x(1), top - 8);
+            ctx.textAlign = 'left';
             const trace = end => { for (let i = 0; i <= 80; i++) { const t = end * i / 80; if (i) ctx.lineTo(x(t), y(t)); else ctx.moveTo(x(t), y(t)); } };
             const gradient = ctx.createLinearGradient(0, 8, 0, height - 21);
             gradient.addColorStop(0, '#e7bdd940'); gradient.addColorStop(1, '#e7bdd900');
@@ -123,7 +135,15 @@ function Curve({ sold }) {
         draw();
         return () => observer.disconnect();
     }, [sold]);
-    return <canvas ref={ref} className="chart" role="img" aria-label={`Bonding curve from 0.005 to 0.02 QTA. ${format(sold, TOK)} of 1,000 tokens sold.`}/>;
+    return <canvas ref={ref} className="chart" role="img" aria-label={`Bonding curve from 0.005 to 0.02 QTA per token. Raydium migration becomes available at ${format(CAP, TOK)} tokens sold. ${format(sold, TOK)} sold so far.`}/>;
+}
+
+function MigrationTrack({ market, sold, percent }) {
+    return <div className="migration-track">
+        <div><span>Raydium migration</span><strong>{market.pool ? 'Migrated' : sold === CAP ? 'Ready to migrate' : `${fmt.format(percent)}% filled`}</strong></div>
+        <progress aria-label="Raydium migration progress" value={sold.toString()} max={CAP.toString()}/>
+        <p>{format(sold, TOK)} / {format(CAP, TOK)} tokens sold <span aria-hidden="true">·</span> {format(BigInt(market.raisedAtoms))} / {format(migrationReserve)} QTA reserved</p>
+    </div>;
 }
 
 const tradePrice = trade => Number(trade.quoteAtoms) / Number(trade.tokenAtoms) * Number(TOK) / Number(QTA);
@@ -204,18 +224,27 @@ function RecentTrades({ history, symbol }) {
 
 function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, close, perform, refresh, continueToSend }) {
     const [mode, setMode] = useState(storedVault() ? 'unlock' : 'create');
+    const [code, setCode] = useState('');
+    const [saved, setSaved] = useState(false);
+    const [copied, setCopied] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [claimStatus, setClaimStatus] = useState('');
     const stored = storedVault();
+    const defaultMode = stored ? 'unlock' : 'create';
+    const changeMode = next => {
+        setMode(next); setCode(''); setSaved(false); setCopied(false); setError('');
+    };
     async function submit(event) {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
-        const password = String(values.get('password'));
+        const credential = String(values.get('credential') ?? '');
         setBusy(true); setError('');
         try {
-            if (mode === 'create' && password !== values.get('repeat')) throw new Error('Passwords do not match.');
-            const next = mode === 'create' ? await makeVault(password) : mode === 'restore' ? await restoreVault(values.get('backup'), password) : await unlockVault(stored, password);
+            if (mode === 'create' && (!code || !saved)) return;
+            const next = mode === 'create' || mode === 'recover' ? await makeVault(code || credential)
+                : mode === 'file' ? await restoreVault(values.get('backup'), credential) : await unlockVault(stored, credential);
+            setCode('');
             onWallet(next, mode === 'create');
         } catch (err) {
             setError(prettyError(err));
@@ -244,20 +273,43 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
             </div>
             {error && <p className="error" role="alert">{error}</p>}
             {claimStatus && <p className="positive small" role="status">{claimStatus}</p>}
-            <p className="muted small">Your password encrypts the wallet. Save the backup file to restore it on another device.</p>
+            <p className="muted small">{hasRecoveryCode(stored)
+                ? 'Your wallet is encrypted on this browser. Use your recovery code to open it on another device.'
+                : 'Save your encrypted backup and keep its existing password to open your wallet on another device.'}</p>
             {continueToSend && <button className="secondary" type="button" disabled={busy} onClick={continueToSend}>Continue to send QTA <ArrowRight size={16}/></button>}
         </section>
     </Modal>;
-    return <Modal title={mode === 'restore' ? 'Restore wallet' : mode === 'unlock' ? 'Unlock wallet' : 'Create wallet'} close={() => { if (!busy) close(); }}>
+    const credentialLabel = mode === 'file' ? 'Password or recovery code'
+        : mode === 'recover' || hasRecoveryCode(stored) ? 'Recovery code' : 'Password';
+    return <Modal title={mode === 'create' ? 'Create wallet' : mode === 'unlock' ? 'Unlock wallet' : 'Restore wallet'} close={() => { if (!busy) close(); }}>
         <form className="modal-form" onSubmit={submit}>
-            <p className="muted">{mode === 'unlock' ? short(stored?.address) : 'Falcon‑512 signs transactions in your browser.'}</p>
-            {mode === 'create' && separateWallet && <p className="muted small">Already have a Quantana wallet? Restore its encrypted backup to use the same address here.</p>}
-            {mode === 'restore' && <label>Backup file<input name="backup" type="file" accept=".json,application/json" required/></label>}
-            <label>Password<input name="password" type="password" autoComplete={mode === 'create' ? 'new-password' : 'current-password'} minLength={mode === 'create' ? 10 : undefined} required placeholder={mode === 'create' ? 'At least 10 characters' : 'Wallet password'}/></label>
-            {mode === 'create' && <label>Confirm password<input name="repeat" type="password" autoComplete="new-password" required/></label>}
+            {mode === 'unlock' && <p className="muted mono">{short(stored?.address)}</p>}
+            {mode === 'create' ? code ? <>
+                <p className="muted">Save this recovery code. Anyone who has it can access your wallet.</p>
+                <output className="wallet-code mono" aria-label="Generated recovery code">{code}</output>
+                <div className="wallet-actions">
+                    <button className="secondary" type="button" disabled={busy} onClick={() => downloadRecoveryCode(code)}><ArrowDownToLine size={16}/> Download code</button>
+                    <button className="secondary" type="button" disabled={busy} onClick={async () => {
+                        try { await navigator.clipboard.writeText(code); setCopied(true); setError(''); }
+                        catch { setError('Clipboard unavailable. Download the code or copy it manually.'); }
+                    }}>{copied ? <Check size={16}/> : <Copy size={16}/>} {copied ? 'Copied' : 'Copy code'}</button>
+                </div>
+                <label className="wallet-saved"><input type="checkbox" checked={saved} disabled={busy} onChange={event => setSaved(event.target.checked)}/>I saved my recovery code</label>
+            </> : <p className="muted">Generate a recovery code for your Falcon‑512 wallet. Save it to unlock your wallet on this or another device.</p> : <>
+                {mode === 'file' && <label>Backup file<input name="backup" type="file" accept=".json,application/json" required/></label>}
+                <label>{credentialLabel}<input name="credential" type="password" autoComplete={mode === 'unlock' ? 'current-password' : 'off'}
+                    spellCheck={false} required placeholder={credentialLabel === 'Recovery code' ? 'QTA1-…' : undefined}/></label>
+            </>}
             {error && <p className="error" role="alert">{error}</p>}
-            <button type="submit" className="primary" disabled={busy}>{busy ? 'Working…' : mode === 'unlock' ? 'Unlock' : mode === 'restore' ? 'Restore' : 'Create Falcon wallet'} <ArrowRight size={17}/></button>
-            <button type="button" className="text-button" disabled={busy} onClick={() => { setError(''); setMode(mode === 'restore' ? (stored ? 'unlock' : 'create') : 'restore'); }}>{mode === 'restore' ? 'Back' : 'Restore from file'}</button>
+            {mode === 'create' && !code ? <button type="button" className="primary" onClick={() => setCode(newRecoveryCode())}>
+                Generate recovery code <Dice5 size={18}/></button>
+                : <button type="submit" className="primary" disabled={busy || (mode === 'create' && !saved)}>
+                    {busy ? 'Working…' : mode === 'unlock' ? 'Unlock' : mode === 'create' ? 'Create Falcon wallet' : 'Restore'} <ArrowRight size={17}/></button>}
+            {mode === 'recover' || mode === 'file' ? <button type="button" className="text-button" disabled={busy} onClick={() => changeMode(defaultMode)}>Back</button>
+                : <div className="wallet-actions">
+                    {!stored && <button type="button" className="text-button" disabled={busy} onClick={() => changeMode('recover')}>Restore with recovery code</button>}
+                    <button type="button" className="text-button" disabled={busy} onClick={() => changeMode('file')}>Restore from file</button>
+                </div>}
         </form>
     </Modal>;
 }
@@ -335,12 +387,13 @@ function quoteFor(market, pool, side, input) {
             if (receive < 2n) throw new Error('This amount is too small to swap.');
             return { amount, pay: amount, get: receive, limit: receive * 99n / 100n, fee: tradeFee, outputUnit: side === 'buy' ? TOK : QTA, inputUnit: side === 'buy' ? QTA : TOK };
         }
+        if (side === 'buy') {
+            return { ...buyForBudget(sold, atoms(input, 9), fee), inputUnit: QTA, outputUnit: TOK };
+        }
         const amount = atoms(input, 6);
-        const after = side === 'buy' ? sold + amount : sold - amount;
-        if (after > CAP || after < 0n) return { amount, error: 'This amount exceeds the available curve inventory.' };
-        const price = side === 'buy' ? reserveAt(after) - reserveAt(sold) : reserveAt(sold) - reserveAt(after);
-        return { amount, pay: side === 'buy' ? price : amount, get: side === 'buy' ? amount : price,
-            limit: side === 'buy' ? (price * 101n + 99n) / 100n : price * 99n / 100n, fee, inputUnit: side === 'buy' ? QTA : TOK, outputUnit: side === 'buy' ? TOK : QTA };
+        if (amount > sold) return { amount, error: 'This amount exceeds the available curve inventory.' };
+        const payout = reserveAt(sold) - reserveAt(sold - amount);
+        return { amount, pay: amount, get: payout, limit: payout * 99n / 100n, inputUnit: TOK, outputUnit: QTA };
     } catch (error) {
         return { error: error.message };
     }
@@ -370,7 +423,7 @@ function App() {
     const [message, setMessage] = useState(null);
     const [warning, setWarning] = useState('');
     const [historySnapshot, setHistory] = useState(null);
-    const [chartMode, setChartMode] = useState('price');
+    const [selectedChart, setChartMode] = useState(null);
     const [connectionError, setConnectionError] = useState('');
     const refreshVersion = useRef(0);
     const submitting = useRef(false);
@@ -382,6 +435,7 @@ function App() {
     const balances = snapshot ? { ...snapshot.balances, tokens: balanceReady ? snapshot.balances.tokens : 0n } : emptyBalances;
     const historyData = historySnapshot?.curve === active ? historySnapshot : null;
     const pool = poolSnapshot?.mint === market?.mint ? poolSnapshot?.data : null;
+    const chartMode = selectedChart ?? (market?.pool ? 'price' : 'curve');
     const label = identity(market);
     const sold = BigInt(market?.sold ?? 0n);
     const percent = Number(sold * 1000n / CAP) / 10;
@@ -394,9 +448,12 @@ function App() {
     const tradeError = holdingError || quote?.error || (wallet && balanceReady && nativeRequired > 0n && balances.native <= nativeRequired &&
         `You need more than ${exact(nativeRequired)} QTA to cover this trade and its network fees.`);
     const display = `${label.symbol} / QTA`;
+    const receiveUnit = side === 'buy' ? label.symbol : market?.pool ? 'wQTA' : 'QTA';
+    const sellLimit = market?.pool || balances.tokens <= sold ? balances.tokens : sold;
+    const validQuote = quote && !quote.error ? quote : null;
     const entry = storedVault();
     const walletTitle = !entry ? 'Create wallet' : !wallet ? 'Open wallet' : !snapshot ? 'Wallet' : `${format(balances.native)} QTA`;
-    const amountUnit = side === 'buy' && market?.pool ? 'QTA' : label.symbol;
+    const amountUnit = side === 'buy' ? 'QTA' : label.symbol;
     const curveComplete = Boolean(market && sold === CAP && !market.pool);
     const migrationError = curveComplete && wallet && balanceReady && balances.native <= fee + MIGRATION_RENT_BUDGET
         ? 'You need more than 1.1 QTA to cover graduation fees, rent, and the network fee.' : '';
@@ -465,7 +522,7 @@ function App() {
     useEffect(() => {
         const onNavigate = () => {
             setRoute(routeFromUrl());
-            setInput(''); setSide('buy'); setPool(null); setChartMode('price'); setWarning('');
+            setInput(''); setSide('buy'); setPool(null); setChartMode(null); setWarning('');
         };
         window.addEventListener('popstate', onNavigate);
         return () => window.removeEventListener('popstate', onNavigate);
@@ -492,7 +549,7 @@ function App() {
         if (path === location.pathname + location.search) return;
         history.pushState(null, '', path);
         setRoute(routeFromUrl());
-        setInput(''); setSide('buy'); setPool(null); setChartMode('price'); setWarning('');
+        setInput(''); setSide('buy'); setPool(null); setChartMode(null); setWarning('');
         window.scrollTo(0, 0);
     }
 
@@ -543,12 +600,13 @@ function App() {
         const user = key(wallet.address);
         const instructions = market.pool ? app.swapIxs(user, key(market.mint), side, amount, limit) : app.tradeIxs(user, key(market.curve), side, amount, limit);
         const inName = side === 'buy' ? 'QTA' : label.symbol;
-        const outName = side === 'buy' ? label.symbol : market.pool ? 'wQTA' : 'QTA';
+        const outName = receiveUnit;
         setReview({ title: side === 'buy' ? 'Review purchase' : 'Review sale', instructions,
             rows: [['Market', display], ['You pay', `${exact(quote.pay, quote.inputUnit)} ${inName}`],
                 ['Estimated receive', `${exact(quote.get, quote.outputUnit)} ${outName}`],
                 [side === 'buy' && !market.pool ? 'Maximum price' : 'Minimum received', `${exact(quote.limit, side === 'buy' && !market.pool ? QTA : quote.outputUnit)} ${side === 'buy' && !market.pool ? 'QTA' : outName}`],
-                ...(market.pool ? [] : [['Launchpad fee', '1 QTA'],
+                ...(market.pool ? [['Pool fee', `${exact(quote.fee, quote.inputUnit)} ${inName}`]]
+                    : [['Launchpad fee', '1 QTA'],
                     [side === 'buy' ? 'Maximum total before network fees' : 'Estimated after launchpad fee',
                         `${side === 'buy' ? exact(quote.limit + fee) : signedAmount(quote.get - fee)} QTA`]])] });
     }
@@ -671,7 +729,9 @@ function App() {
             {market ? <div className="desk">
                 <section className="panel market-panel" aria-label="Selected coin">
                     <div className="market-head">
-                        <div className="market-identity"><TokenMark market={market} size="large"/><div><h1>{label.name} <span>({label.symbol})</span></h1><span className="market-address mono" title={market.mint}>{short(market.mint)} <button className="icon-btn" type="button" aria-label="Copy mint address" onClick={() => navigator.clipboard.writeText(market.mint)}><Copy size={13}/></button></span></div></div>
+                        <div className="market-identity"><TokenMark market={market} size="large"/><div><h1>{label.name} <span>({label.symbol})</span></h1>
+                            <span className="market-address mono" title={market.mint}><a aria-label="Open mint in Explorer" href={`${links.explorer}/address/${market.mint}`}>{short(market.mint)} <ArrowUpRight size={11}/></a>
+                            <button className="icon-btn" type="button" aria-label="Copy mint address" onClick={() => navigator.clipboard.writeText(market.mint)}><Copy size={13}/></button></span></div></div>
                         <span className={`stage ${market.pool ? 'graduated' : ''}`}><i/>{stage(market)}</span>
                     </div>
                     <div className="chart-caption"><div className="chart-options" aria-label="Chart view">
@@ -680,26 +740,36 @@ function App() {
                     </div><span className="mono">QTA / token</span></div>
                     {chartMode === 'curve' ? <Curve sold={sold}/> : historyData?.rows?.length ? <Prices trades={historyData.rows}/> :
                         <div className="chart chart-empty"><Activity size={21}/><p>{historyData?.error ? 'Trade prices are temporarily unavailable.' : historyData?.rows ? 'The first trade will set the price here.' : 'Loading trade prices…'}</p></div>}
+                    <MigrationTrack market={market} sold={sold} percent={percent}/>
                 </section>
                 <section className="panel order-panel" aria-label="Trade">
                     <form onSubmit={startReview}>
-                        <div className="order-tabs" aria-label="Trade direction"><button type="button" aria-pressed={side === 'buy'} onClick={() => { setSide('buy'); setInput(''); }}>Buy</button><button type="button" aria-pressed={side === 'sell'} onClick={() => { setSide('sell'); setInput(''); }}>Sell</button></div>
-                        <label className="amount-box"><span>{side === 'buy' && market.pool ? 'You pay' : 'Token amount'}</span><strong><input aria-label="Trade amount" placeholder="0.00" value={input} inputMode="decimal" onChange={event => setInput(event.target.value)} disabled={busy || curveComplete}/><span>{amountUnit}</span></strong></label>
-                        <div className="amount-presets" aria-label="Quick amounts">
-                            {(amountUnit === 'QTA' && market.pool && side === 'buy' ? ['0.1', '0.5', '1'] : ['1', '5', '10']).map(amount =>
-                                <button key={amount} type="button" disabled={busy || curveComplete} onClick={() => setInput(amount)}>{amount} {amountUnit}</button>)}
-                            {side === 'sell' && balanceReady && balances.tokens > 0n && <button type="button" disabled={busy || curveComplete} onClick={() => {
-                                const limit = !market.pool && balances.tokens > sold ? sold : balances.tokens;
-                                setInput(exact(limit, TOK).replaceAll(',', ''));
-                            }}>Max</button>}
-                            {side === 'buy' && !market.pool && !curveComplete && <button type="button" disabled={busy} onClick={() => setInput(exact(CAP - sold, TOK).replaceAll(',', ''))}>Remaining</button>}
-                        </div>
-                        <div className="quote-lines">
-                            <div><span>{side === 'buy' && !market.pool ? 'Estimated cost' : 'Estimated receive'}</span><b>{quote && !quote.error ? `${format(side === 'buy' && !market.pool ? quote.pay : quote.get, side === 'buy' && !market.pool ? QTA : quote.outputUnit)} ${side === 'buy' && market.pool ? label.symbol : side === 'sell' && market.pool ? 'wQTA' : 'QTA'}` : '—'}</b></div>
-                            <div><span>{market.pool ? 'Raydium fee' : 'Launchpad fee'}</span><b>{market.pool ? pool ? `${fmt.format(Number(pool.tradeFeeRate) / 10_000)}%` : '—' : '1 QTA'}</b></div>
-                            <div><span>Wallet balance</span><b>{wallet ? side === 'sell' ? `${format(balances.tokens, TOK)} ${label.symbol}` : `${format(balances.native)} QTA` : '—'}</b></div>
-                        </div>
-                        {tradeError && <div className="error small" role="status">{tradeError}</div>}
+                        {curveComplete ? <div className="migration-ready">
+                            <h2>Ready to migrate</h2><p>The bonding curve is full. Migration opens trading on Raydium using the curve reserve.</p>
+                        </div> : <>
+                            <div className="order-tabs" aria-label="Trade direction"><button type="button" aria-pressed={side === 'buy'} onClick={() => { setSide('buy'); setInput(''); }}>Buy</button><button type="button" aria-pressed={side === 'sell'} onClick={() => { setSide('sell'); setInput(''); }}>Sell</button></div>
+                            <div className="trade-balance"><span>{market.pool ? 'Raydium pool' : 'Bonding curve'}</span>
+                                {wallet && <span>{balanceReady ? `Available: ${format(side === 'buy' ? balances.native : balances.tokens, side === 'buy' ? QTA : TOK)} ${amountUnit}` : 'Checking balance…'}</span>}</div>
+                            <label className="amount-box"><span>{side === 'buy' ? market.pool ? 'You pay' : 'Max spend (includes 1 QTA fee)' : 'You sell'}</span>
+                                <strong><input aria-label="Trade amount" placeholder="0.00" value={input} inputMode="decimal" onChange={event => setInput(event.target.value)} disabled={busy}/><span>{amountUnit}</span></strong></label>
+                            <div className="amount-presets" aria-label="Quick amounts">
+                                {side === 'sell' && balanceReady && sellLimit > 0n
+                                    ? [25n, 50n, 100n].map(part => <button key={part} type="button" disabled={busy || sellLimit * part / 100n === 0n}
+                                        onClick={() => setInput(inputAmount(sellLimit * part / 100n, TOK))}>{part === 100n ? 'Max' : `${part}%`}</button>)
+                                    : (side === 'sell' ? ['1', '5', '10'] : market.pool ? ['0.1', '0.5', '1'] : ['1.1', '2', '5']).map(amount =>
+                                        <button key={amount} type="button" disabled={busy} onClick={() => setInput(amount)}>{amount} {amountUnit}</button>)}
+                                {side === 'buy' && !market.pool && <button type="button" disabled={busy} title="Set the budget to buy all remaining curve tokens"
+                                    onClick={() => setInput(inputAmount(budgetToFinishCurve(sold, fee)))}>Remaining</button>}
+                            </div>
+                            <div className="quote-lines">
+                                <div><span>Estimated receive</span><b>{validQuote ? `${exact(validQuote.get, validQuote.outputUnit)} ${receiveUnit}` : '—'}</b></div>
+                                <div><span>{market.pool ? 'Raydium fee' : 'Launchpad fee'}</span><b>{market.pool ? pool ? `${fmt.format(Number(pool.tradeFeeRate) / 10_000)}%` : '—' : '1 QTA'}</b></div>
+                                {!market.pool && <div><span>{side === 'buy' ? 'Estimated total' : 'Estimated after fee'}</span><b>{validQuote
+                                    ? `${side === 'buy' ? exact(validQuote.pay + fee) : signedAmount(validQuote.get - fee)} QTA` : '—'}</b></div>}
+                            </div>
+                            {tradeError && <div className="error small" role="status">{tradeError}</div>}
+                            {validQuote && !tradeError && <p className="muted small">Network fee and any account rent are separate.</p>}
+                        </>}
                         {migrationError && <div className="error small" role="status">{migrationError}</div>}
                         {curveComplete ? <button className="primary order-submit" type="button" disabled={busy || Boolean(wallet && (!balanceReady || migrationError))} onClick={() => {
                             if (pendingReview) { showPending(); return; }
@@ -719,7 +789,7 @@ function App() {
                         <a key={key} href={label.links[key]} target="_blank" rel="noopener noreferrer">{title} <ArrowUpRight size={12}/></a>)}</div>}
                     <div className="detail-progress"><span>Bonding curve progress</span><strong>{fmt.format(percent)}%</strong></div>
                     <progress className="progress-track" aria-label="Bonding curve progress" value={percent} max={100}/>
-                    <dl className="review-rows market-metrics"><div><dt>Sold on curve</dt><dd>{format(sold, TOK)} / 1,000</dd></div><div><dt>Raised</dt><dd>{format(BigInt(market.raisedAtoms))} QTA</dd></div><div><dt>{market.pool ? 'Pool reserve' : 'Until Raydium'}</dt><dd>{market.pool ? pool ? `${format(pool.quote)} QTA` : '—' : `${format(10n * QTA - BigInt(market.raisedAtoms))} QTA`}</dd></div></dl>
+                    <dl className="review-rows market-metrics"><div><dt>Sold on curve</dt><dd>{format(sold, TOK)} / {format(CAP, TOK)}</dd></div><div><dt>Raised</dt><dd>{format(BigInt(market.raisedAtoms))} QTA</dd></div><div><dt>{market.pool ? 'Pool reserve' : 'Until Raydium'}</dt><dd>{market.pool ? pool ? `${format(pool.quote)} QTA` : '—' : `${format(migrationReserve - BigInt(market.raisedAtoms))} QTA`}</dd></div></dl>
                 </section>
                 <RecentTrades history={historyData} symbol={label.symbol}/>
             </div> : <section className="panel empty"><Activity size={25}/><h1>{ready ? 'Coin not found' : 'Loading coin'}</h1><p>{ready ? 'Choose a coin from the board.' : 'Reading live market data.'}</p></section>}

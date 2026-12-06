@@ -60,6 +60,8 @@ nav > [aria-current=page] { color: var(--signal); }
 .market-identity h1 span { color: var(--muted); margin-left: 4px; font-family: var(--mono); font-size: 11px; font-weight: 550; letter-spacing: 0; }
 .market-address { color: var(--muted); display: inline-flex; align-items: center; font-size: 11px; line-height: 1; }
 .market-address .icon-btn { min-height: 24px; }
+.market-address a { display: inline-flex; gap: 4px; align-items: center; }
+.market-address a:hover { color: var(--signal); text-decoration: underline; }
 .token-mark { --chip: #977b8a; --chip-light: #ebcadc; width: 33px; height: 33px; flex: none; border: 1px solid var(--chip); position: relative; overflow: hidden; display: grid; place-items: center; border-radius: 7px; color: var(--ink); background: #302430; font: 800 10px var(--mono); }
 .token-mark.large { width: 48px; height: 48px; font-size: 14px; border-radius: 9px; }
 .token-mark::before { content: ''; position: absolute; width: 72%; height: 140%; transform: rotate(38deg); left: -12%; top: -19%; border-left: 1px solid var(--chip-light); border-right: 1px solid var(--chip); background: repeating-linear-gradient(90deg, transparent 0 5px, #ffffff17 5px 6px); }
@@ -135,6 +137,9 @@ dialog::backdrop { background: #080509de; }
 .copy-row span { overflow-wrap: anywhere; }
 .wallet-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .wallet-actions button { min-height: 36px; }
+.wallet-code { display: block; padding: 12px; border: 1px solid var(--stroke); border-radius: 6px; background: var(--raised); color: var(--signal); overflow-wrap: anywhere; user-select: all; }
+.modal-form .wallet-saved { display: flex; align-items: center; gap: 8px; }
+.modal-form .wallet-saved input { width: auto; margin: 0; accent-color: var(--signal); }
 .toast { position: fixed; bottom: 20px; right: 20px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--stroke); background: var(--raised); border-radius: 7px; padding: 8px 10px; box-shadow: 0 4px 24px #0005; color: var(--signal); z-index: 5; }
 .toast b { display: block; color: var(--ink); font-size: 12px; }
 .toast .text-button { font-family: var(--mono); }
@@ -219,6 +224,15 @@ nav > .bracket { display: inline-flex; }
 .chart-empty { display: grid; align-content: center; justify-items: center; gap: 8px; color: var(--muted); text-align: center; font-size: 12px; border: 1px dashed var(--stroke); border-radius: 4px; }
 .amount-presets { margin-top: 7px; flex-wrap: wrap; }
 .amount-presets button { flex: 1; background: var(--raised); white-space: nowrap; }
+.trade-balance { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; margin-bottom: 6px; color: var(--muted); font-size: 11px; }
+.trade-balance > :last-child:not(:only-child) { color: var(--ink); }
+.migration-ready { display: grid; gap: 8px; margin-bottom: 12px; }
+.migration-ready h2 { font-size: 18px; }
+.migration-ready p { font-size: 12px; line-height: 1.5; color: var(--muted); }
+.migration-track { display: grid; gap: 7px; padding: 10px 20px 14px; border-top: 1px solid var(--stroke); font: 500 11px/1.45 var(--mono); color: var(--muted); }
+.migration-track > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; }
+.migration-track strong { color: var(--signal); }
+.migration-track progress { display: block; width: 100%; height: 4px; accent-color: var(--signal); }
 .order-submit.sell { background: var(--signal); color: var(--signal-ink); }
 .order-submit.sell:hover:enabled { background: #fff5ee; }
 

@@ -1,4 +1,5 @@
 import { Wallet } from '../dist/sdk.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 
 const slot = 'quantana:browser-wallet:v1';
 const tag = 'quantana-falcon-wallet-backup-v1';
@@ -6,6 +7,31 @@ const aad = new TextEncoder().encode(tag);
 const iterations = 600_000;
 const encode = bytes => btoa(String.fromCharCode(...bytes));
 const decode = value => Uint8Array.from(atob(value), char => char.charCodeAt(0));
+const codePrefix = 'QTA1-';
+const codeFormat = 'recovery-code';
+const base64url = bytes => encode(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+const encodeSeed = seed => codePrefix + base64url(seed) + '.' + base64url(sha256(seed).subarray(0, 3));
+
+export function newRecoveryCode() {
+    const seed = crypto.getRandomValues(new Uint8Array(32));
+    try { return encodeSeed(seed); }
+    finally { seed.fill(0); }
+}
+
+function recoverySeed(value) {
+    const code = value.trim();
+    if (!/^QTA1-[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{4}$/.test(code)) throw new Error('Enter the complete recovery code, starting with QTA1-.');
+    const seed = decode(code.slice(codePrefix.length, code.indexOf('.')).replaceAll('-', '+').replaceAll('_', '/'));
+    if (encodeSeed(seed) !== code) {
+        seed.fill(0);
+        throw new Error('Enter the recovery code exactly as saved.');
+    }
+    return seed;
+}
+
+export function hasRecoveryCode(record) {
+    return record?.unlock === codeFormat;
+}
 
 export function storedVault() {
     const raw = localStorage.getItem(slot);
@@ -22,39 +48,55 @@ function checkRecord(record) {
     }
 }
 
-async function deriveKey(password, salt) {
-    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+async function deriveKey(credential, salt) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(credential), 'PBKDF2', false, ['deriveKey']);
     return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, base,
         { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-export async function makeVault(password) {
-    if (storedVault()) throw new Error('This browser already has a wallet.');
-    if (password.length < 10) throw new Error('Use a password with at least 10 characters.');
-    const wallet = Wallet.generate();
+function saveRecord(record) {
+    const commit = () => {
+        const current = storedVault();
+        if (current && current.address !== record.address) {
+            throw new Error('To use another wallet, open the app in a separate browser profile.');
+        }
+        localStorage.setItem(slot, JSON.stringify(record));
+    };
+    return navigator.locks ? navigator.locks.request(slot, commit) : commit();
+}
+
+export async function makeVault(recoveryCode) {
+    const seed = recoverySeed(recoveryCode);
+    let wallet;
+    try { wallet = Wallet.fromRecoverySeed(seed); }
+    finally { seed.fill(0); }
+    const current = storedVault();
+    if (current && current.address !== wallet.address) {
+        throw new Error('To use another wallet, open the app in a separate browser profile.');
+    }
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const plain = new TextEncoder().encode(JSON.stringify(wallet.export()));
     try {
-        const key = await deriveKey(password, salt);
+        const key = await deriveKey(recoveryCode.trim(), salt);
         const bytes = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, plain);
-        const record = { format: tag, address: wallet.address, salt: encode(salt), iv: encode(iv), ciphertext: encode(new Uint8Array(bytes)) };
-        localStorage.setItem(slot, JSON.stringify(record));
+        const record = { format: tag, unlock: codeFormat, address: wallet.address, salt: encode(salt), iv: encode(iv), ciphertext: encode(new Uint8Array(bytes)) };
+        await saveRecord(record);
         return wallet;
     } finally {
         plain.fill(0);
     }
 }
 
-export async function unlockVault(record, password) {
+export async function unlockVault(record, credential) {
     checkRecord(record);
-    const key = await deriveKey(password, decode(record.salt));
+    const key = await deriveKey(hasRecoveryCode(record) ? credential.trim() : credential, decode(record.salt));
     let bytes;
     try {
         bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode(record.iv), additionalData: aad }, key,
             decode(record.ciphertext)));
     } catch {
-        throw new Error('Incorrect password or damaged backup file.');
+        throw new Error(hasRecoveryCode(record) ? 'Incorrect recovery code or damaged backup file.' : 'Incorrect password or damaged backup file.');
     }
     try {
         const wallet = Wallet.import(JSON.parse(new TextDecoder().decode(bytes)));
@@ -65,27 +107,30 @@ export async function unlockVault(record, password) {
     }
 }
 
-export async function restoreVault(file, password) {
+export async function restoreVault(file, credential) {
     if (file.size > 24_000) throw new Error('The backup file is too large.');
     let record;
     try { record = JSON.parse(await file.text()); }
     catch { throw new Error('Backup file is not recognized.'); }
-    const wallet = await unlockVault(record, password);
-    const current = storedVault();
-    if (current && current.address !== wallet.address) {
-        throw new Error('To use another wallet, open the app in a separate browser profile.');
-    }
-    localStorage.setItem(slot, JSON.stringify(record));
+    const wallet = await unlockVault(record, credential);
+    await saveRecord(record);
     return wallet;
+}
+
+function download(value, type, filename) {
+    const url = URL.createObjectURL(new Blob([value], { type }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadRecoveryCode(code) {
+    download(code + '\n', 'text/plain', 'quantana-recovery-code.txt');
 }
 
 export function downloadVault() {
     const record = storedVault();
-    if (!record) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `quantana-${record.address.slice(0, 8)}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (record) download(JSON.stringify(record, null, 2), 'application/json', `quantana-${record.address.slice(0, 8)}.json`);
 }

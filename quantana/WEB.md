@@ -39,7 +39,7 @@ The apex serves the network overview. Launchpad serves the board at `https://lau
 3. Install [the TLS snippet](local/nginx/quantana-apps-tls.conf) in `/etc/nginx/snippets` and [the HTTPS virtual hosts](local/nginx/quantana-apps-https.conf) in `/etc/nginx/conf.d`. Validate with `nginx -t` and reload Nginx. Include the three new HTTPS origins in `QTA_WEB_PUBLIC_ORIGINS` along with the apex. Deploy the updated renewal service so the existing timer renews both certificates.
 4. Verify all three public routes and their same-origin RPC. Set `QTA_WEB_APP_SUBDOMAINS=1` on `quantana-web` and restart the service to update the apex navigation. Existing apex and direct-IP app URLs still work.
 
-Each HTTPS hostname has its own browser vault. Open the wallet on the original hostname and select **Download backup**. Use **Restore from file** and the same password on Launchpad or Bridge to keep the same Falcon address and balance. Pending operations and upload drafts stay on the hostname where they began.
+Each HTTPS hostname has its own browser vault. Use **Restore with recovery code** on Launchpad or Bridge to open the same Falcon address. Older wallets can use **Download backup**, then **Restore from file** and their existing password. Pending operations and upload drafts stay on the hostname where they began.
 
 ## Explorer
 
@@ -56,7 +56,7 @@ If the browser misses the faucet response, use the same button to check the orig
 
 **Start a new coin** opens a form for the name, ticker, description up to 400 characters, and a PNG, JPEG, or WebP image up to 5 MB. **Show more options** accepts an optional HTTPS website, X profile, and Telegram link. The browser previews a static image up to 512 pixels per edge. It signs the coin name, ticker, description, image hash, and any supplied links. The server verifies that signature against the on-chain coin creator and serves the saved image by its SHA-256 hash. The launchpad charges 1 QTA for creation. Network fees and account rent also apply.
 
-If publication is interrupted, reopen the creation page in the same browser and choose **Publish coin details** or **Resume coin launch**. The browser keeps the image, fields, and on-chain coin address for that attempt. On a coin page, **Max** fills the available token balance for selling, and **Remaining** fills the curve inventory for buying. The review shows launchpad fees and the graduation rent budget separately.
+If publication is interrupted, reopen the creation page in the same browser and choose **Publish coin details** or **Resume coin launch**. The browser keeps the image, fields, and on-chain coin address for that attempt. On a coin page, set a QTA buy budget or a token amount to sell. For a curve purchase the budget covers the 1 QTA launchpad fee and the maximum curve payment, including price slippage. Network fees and any account rent are separate. **Remaining** sets the budget for the remaining inventory. The curve chart marks the 1,000-token graduation threshold and displays the actual reserve toward 10 QTA.
 
 Coin pages retain trading on the bonding curve, graduation to Raydium CP‑Swap, and swaps in the resulting pool. The price chart and trades table read confirmed curve trades and Raydium swaps from the Quantana RPC. The chart plots QTA exchanged per token in execution order. It excludes the separate launchpad charge. The **Bonding curve** tab shows the configured curve. The endpoint reads up to 16 recent transactions mentioning each venue and returns up to 16 successful, individually identifiable trades. Available history depends on what the local RPC retains.
 
@@ -64,9 +64,11 @@ The sample artwork in [coin-art](ts/web/coin-art) was generated with the built-i
 
 ## Browser wallet
 
-Use **Create wallet** to create and encrypt a Falcon‑512 wallet on this device. **Download backup** exports the encrypted wallet. Restore it in another browser with **Restore from file** and the same password. Wallet keys are encrypted with AES‑256‑GCM using a key derived through PBKDF2‑SHA‑256. The browser signs transactions locally and submits the signed bytes to RPC.
+Use **Create wallet** and **Generate recovery code** to generate 256 bits of randomness in the browser. Download or copy the code before confirming. The code can be used to unlock the wallet or to restore the same Falcon‑512 address on another browser, device, or Quantana hostname. Anyone with the code can access the wallet.
 
-The public IP and loopback are separate browser origins. To use the same Falcon address on the public IP, export the encrypted backup from the loopback site and restore it from the HTTPS site.
+The browser stores the vault encrypted with AES‑256‑GCM and a PBKDF2‑SHA‑256 key. It submits only signed transaction bytes to RPC. **Download backup** exports the encrypted vault. Existing password-based wallets and backup files still open using their original password.
+
+The public IP and loopback are separate browser origins. Use the same recovery code, or import a legacy backup, on the HTTPS site.
 
 If a reviewed transaction loses its response, use **Check pending transaction** in the same tab. It checks the signature and can resend the same bytes. Once the network reports an expired blockhash or a failed transaction, review the action again.
 
