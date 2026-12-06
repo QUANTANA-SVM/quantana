@@ -83,7 +83,8 @@ const viewFiles = execFileSync('git', ['ls-files', '-z', 'app'], { encoding: 'ut
 for (const file of viewFiles) {
     if (!file.endsWith('.tsx') || /\/__|\.stories\.|\.test\./.test(file)) continue;
     const source = readFileSync(file, 'utf8');
-    const updated = source.replaceAll('(SOL)', '(QUANTANA)')
+    const updated = source.replace(/\b(w?)QTA\b/g, '$1QUANTANA')
+        .replaceAll('(SOL)', '(QUANTANA)')
         .replaceAll('SOL balance', 'QUANTANA balance')
         .replaceAll('◎{', 'QUANTANA {')
         .replaceAll('> SOL<', '> QUANTANA<');
