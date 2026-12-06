@@ -1,5 +1,6 @@
 import { Wallet } from '../dist/sdk.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { deviceWalletSlot, forgetDeviceKey, readDeviceKey, rememberDeviceKey } from './device-wallet.mjs';
 
 const slot = 'quantana:browser-wallet:v1';
 const previousSlot = 'quantana:browser-wallet:previous:v1';
@@ -68,8 +69,10 @@ async function deriveKey(credential, salt) {
         { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-function saveRecord(record, replaceAddress) {
-    const commit = () => {
+const withVaultLock = work => navigator.locks ? navigator.locks.request(slot, work) : work();
+
+function saveRecord(record, { replaceAddress, key, remember }) {
+    return withVaultLock(async () => {
         const current = storedVault();
         if (current && current.address !== record.address) {
             if (current.address !== replaceAddress) {
@@ -82,11 +85,30 @@ function saveRecord(record, replaceAddress) {
             localStorage.setItem(previousSlot, JSON.stringify(previous));
         }
         localStorage.setItem(slot, JSON.stringify(record));
-    };
-    return navigator.locks ? navigator.locks.request(slot, commit) : commit();
+        if (remember) await rememberDeviceKey(record, key);
+        else await forgetDeviceKey();
+    });
 }
 
-export async function makeVault(recoveryCode, replaceAddress) {
+export function lockDeviceWallet() {
+    return withVaultLock(forgetDeviceKey);
+}
+
+export async function restoreDeviceWallet() {
+    try {
+        const record = storedVault();
+        if (!record) return null;
+        checkRecord(record);
+        const entry = await readDeviceKey(record);
+        if (!entry) return null;
+        const wallet = await decryptVault(record, entry.key);
+        return localStorage.getItem(deviceWalletSlot) === entry.id ? wallet : null;
+    } catch {
+        return null;
+    }
+}
+
+export async function makeVault(recoveryCode, { replaceAddress, remember } = {}) {
     const seed = recoverySeed(recoveryCode);
     let wallet;
     try { wallet = Wallet.fromRecoverySeed(seed); }
@@ -98,22 +120,26 @@ export async function makeVault(recoveryCode, replaceAddress) {
         const key = await deriveKey(recoveryCode.trim(), salt);
         const bytes = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, plain);
         const record = { format: tag, unlock: codeFormat, address: wallet.address, salt: encode(salt), iv: encode(iv), ciphertext: encode(new Uint8Array(bytes)) };
-        await saveRecord(record, replaceAddress);
+        await saveRecord(record, { replaceAddress, key, remember });
         return wallet;
     } finally {
         plain.fill(0);
     }
 }
 
-export async function openLocalVault(record, credential, activeAddress) {
-    const wallet = await unlockVault(record, credential);
-    if (wallet.address !== activeAddress) await saveRecord(record, activeAddress);
+export async function openLocalVault(record, credential, { replaceAddress, remember } = {}) {
+    const { wallet, key } = await unlockVault(record, credential);
+    await saveRecord(record, { replaceAddress, key, remember });
     return wallet;
 }
 
-export async function unlockVault(record, credential) {
+async function unlockVault(record, credential) {
     checkRecord(record);
     const key = await deriveKey(hasRecoveryCode(record) ? credential.trim() : credential, decode(record.salt));
+    return { wallet: await decryptVault(record, key), key };
+}
+
+async function decryptVault(record, key) {
     let bytes;
     try {
         bytes = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode(record.iv), additionalData: aad }, key,
@@ -130,13 +156,13 @@ export async function unlockVault(record, credential) {
     }
 }
 
-export async function restoreVault(file, credential) {
+export async function restoreVault(file, credential, { remember } = {}) {
     if (file.size > 24_000) throw new Error('The backup file is too large.');
     let record;
     try { record = JSON.parse(await file.text()); }
     catch { throw new Error('Backup file is not recognized.'); }
-    const wallet = await unlockVault(record, credential);
-    await saveRecord(record);
+    const { wallet, key } = await unlockVault(record, credential);
+    await saveRecord(record, { key, remember });
     return wallet;
 }
 

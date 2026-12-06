@@ -32,6 +32,8 @@ Open **Create wallet**, then **Generate recovery code**. The browser generates 2
 
 The vault uses AES-256-GCM with a PBKDF2-SHA-256 key derived using 600,000 iterations. The vault is stored in origin-scoped browser storage. **Download backup** exports the encrypted record. Existing password-based vaults continue to use their original password. A new wallet can be added from the unlock screen while the original encrypted entry remains available for later unlock. The service receives signed transaction bytes or scoped Falcon proofs. The recovery code and signing key stay in the wallet.
 
+**Keep unlocked in this browser** is selected by default. The browser stores a non-extractable decryption key in IndexedDB and a session identifier in local storage, so a reload or reopening the site can restore the unlocked wallet. **Lock wallet** revokes that session. Uncheck the option to require the password or recovery code next time. Use the recovery code or encrypted backup if site data has been cleared or you switch browsers or origins.
+
 **Check pending transaction** recovers from a lost response by looking up the submitted signature and retrying the same bytes while valid. An expired or failed transaction returns to review. The standalone wallet works without browser extensions. Standard Solana wallet integrations do not provide Quantana Falcon signing.
 
 If `faucet.json` exists in web state, **Get 5 QUANTANA** uses that funded Falcon wallet. The service records one claim per address and stores the signed transfer before submission. This is a demonstration faucet.

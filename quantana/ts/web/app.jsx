@@ -14,7 +14,9 @@ import { DESCRIPTION_LIMIT } from './coin-media.mjs';
 import { coinLinkFields, coinLinks } from './coin-links.mjs';
 import { prepareCoinImage } from './image-upload.mjs';
 import { budgetToFinishCurve, buyForBudget } from './curve-quote.mjs';
-import { downloadRecoveryCode, downloadVault, hasRecoveryCode, localVaults, makeVault, newRecoveryCode, openLocalVault, restoreVault, storedVault } from './vault.mjs';
+import { deviceWalletSlot } from './device-wallet.mjs';
+import { downloadRecoveryCode, downloadVault, hasRecoveryCode, localVaults, lockDeviceWallet, makeVault, newRecoveryCode,
+    openLocalVault, restoreDeviceWallet, restoreVault, storedVault } from './vault.mjs';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/geist-mono/wght.css';
 import './app.css';
@@ -232,6 +234,7 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
     const [face, setFace] = useState(4);
     const [saved, setSaved] = useState(false);
     const [copied, setCopied] = useState(false);
+    const [remember, setRemember] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [claimStatus, setClaimStatus] = useState('');
@@ -255,9 +258,9 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
         setBusy(true); setError('');
         try {
             if (mode === 'create' && (!code || !saved)) return;
-            const next = mode === 'create' || mode === 'recover' ? await makeVault(code || credential, replaceAddress)
-                : mode === 'file' ? await restoreVault(values.get('backup'), credential)
-                    : await openLocalVault(selected, credential, stored?.address);
+            const next = mode === 'create' || mode === 'recover' ? await makeVault(code || credential, { replaceAddress, remember })
+                : mode === 'file' ? await restoreVault(values.get('backup'), credential, { remember })
+                    : await openLocalVault(selected, credential, { replaceAddress: stored?.address, remember });
             setCode('');
             onWallet(next, mode === 'create');
         } catch (err) {
@@ -283,7 +286,12 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
                     catch (err) { setError(prettyError(err)); } finally { setBusy(false); }
                 }}>{claimStatus ? 'QUANTANA claimed' : `Get ${format(BigInt(config.drip))} QUANTANA`}</button>}
                 <button className="secondary" disabled={busy} onClick={() => downloadVault(wallet.address)}><ArrowDownToLine size={16}/>Download backup</button>
-                <button className="secondary" disabled={busy} onClick={() => { onWallet(null); close(); }}><LockKeyhole size={16}/>Lock wallet</button>
+                <button className="secondary" disabled={busy} onClick={async () => {
+                    setBusy(true); setError('');
+                    try { await lockDeviceWallet(); onWallet(null); close(); }
+                    catch (err) { setError(prettyError(err)); }
+                    finally { setBusy(false); }
+                }}><LockKeyhole size={16}/>Lock wallet</button>
             </div>
             {error && <p className="error" role="alert">{error}</p>}
             {claimStatus && <p className="positive small" role="status">{claimStatus}</p>}
@@ -322,6 +330,8 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
                 <label>{credentialLabel}<input key={mode === 'unlock' ? selected?.address : mode} name="credential" type="password" autoComplete={mode === 'unlock' ? 'current-password' : 'off'}
                     spellCheck={false} required placeholder={credentialLabel === 'Recovery code' ? 'QTA1-…' : undefined}/></label>
             </>}
+            {(mode !== 'create' || code) && <label className="wallet-saved"><input type="checkbox" checked={remember} disabled={busy}
+                onChange={event => setRemember(event.target.checked)}/>Keep unlocked in this browser</label>}
             {error && <p className="error" role="alert">{error}</p>}
             {mode === 'create' && !code ? <button type="button" className="primary" onClick={rollCode}>
                 Generate recovery code <Dice5 size={18}/></button>
@@ -434,6 +444,7 @@ function App() {
     const [ready, setReady] = useState(false);
     const [route, setRoute] = useState(routeFromUrl);
     const [wallet, setWallet] = useState(null);
+    const [restoringWallet, setRestoringWallet] = useState(true);
     const [walletSnapshot, setWalletSnapshot] = useState(null);
     const [poolSnapshot, setPool] = useState(null);
     const [side, setSide] = useState('buy');
@@ -502,6 +513,28 @@ function App() {
         setPool(poolData ? { mint: target.mint, data: poolData } : null);
         setConnectionError('');
     }
+
+    useEffect(() => {
+        let current = 0;
+        const restore = async () => {
+            const attempt = ++current;
+            const next = await restoreDeviceWallet();
+            if (attempt === current) {
+                setWallet(next);
+                setRestoringWallet(false);
+            }
+        };
+        const sync = event => {
+            if (event.key !== deviceWalletSlot && event.key !== null) return;
+            setWallet(null);
+            setReview(null);
+            setRestoringWallet(true);
+            void restore();
+        };
+        void restore();
+        window.addEventListener('storage', sync);
+        return () => { current++; window.removeEventListener('storage', sync); };
+    }, []);
 
     useEffect(() => {
         let cancelled = false;
@@ -597,6 +630,7 @@ function App() {
     }
 
     function requireWallet(next = null) {
+        if (restoringWallet) return false;
         if (!wallet) { setWalletNext(next); setModal('wallet'); return false; }
         return true;
     }
@@ -744,7 +778,7 @@ function App() {
                 </a>}
                 <button type="button" aria-label="Send QUANTANA" onClick={() => { if (requireWallet('send')) { setWarning(''); setModal('send'); } }}>Send</button>
             </nav>
-            <div className="top-actions"><button type="button" className="wallet-button" disabled={!config} onClick={() => { setWalletNext(null); setModal('wallet'); }}><WalletIcon size={15}/>{walletTitle}</button></div>
+            <div className="top-actions"><button type="button" className="wallet-button" disabled={!config || restoringWallet} onClick={() => { setWalletNext(null); setModal('wallet'); }}><WalletIcon size={15}/>{walletTitle}</button></div>
         </div></header>
         <main className={route.home ? 'network-page' : 'wrap'}>
             {route.home && <NetworkLanding links={links} follow={follow}/>}
@@ -834,6 +868,7 @@ function App() {
         {modal === 'wallet' && config && <AccountDialog wallet={wallet} config={config} balances={balances} balanceLoading={Boolean(wallet && !snapshot)}
             onWallet={(next, created) => {
                 setWallet(next);
+                if (!next) setReview(null);
                 if (next && !created && walletNext === 'send') { setModal('send'); setWalletNext(null); }
             }} close={() => { setModal(null); setWalletNext(null); }} perform={done} refresh={refreshWalletData}
             continueToSend={walletNext === 'send' ? () => { setWalletNext(null); setModal('send'); } : null}/>}
