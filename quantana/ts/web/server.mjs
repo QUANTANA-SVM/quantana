@@ -146,24 +146,6 @@ async function localRpc(method, params = []) {
 const readNetwork = networkSnapshot(localRpc, genesis);
 const mime = { png: 'image/png', webp: 'image/webp', txt: 'text/plain; charset=utf-8', html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', woff: 'font/woff' };
 
-function sendHeroVideo(req, res, bytes) {
-    const headers = { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=31536000, immutable' };
-    const range = req.method === 'GET' && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
-    if (!range || (!range[1] && !range[2])) {
-        res.writeHead(200, { ...headers, 'content-length': bytes.length });
-        return res.end(req.method === 'HEAD' ? undefined : bytes);
-    }
-    const [, first, last] = range;
-    const start = first ? Number(first) : Math.max(0, bytes.length - Number(last));
-    const end = first && last ? Math.min(Number(last), bytes.length - 1) : bytes.length - 1;
-    if (start > end) {
-        res.writeHead(416, { ...headers, 'content-range': `bytes */${bytes.length}` });
-        return res.end();
-    }
-    res.writeHead(206, { ...headers, 'content-length': end - start + 1, 'content-range': `bytes ${start}-${end}/${bytes.length}` });
-    return res.end(bytes.subarray(start, end + 1));
-}
-
 createServer(async (req, res) => {
     res.setHeader('content-security-policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; img-src 'self' data:; style-src 'self'");
     res.setHeader('x-content-type-options', 'nosniff');
@@ -327,9 +309,7 @@ createServer(async (req, res) => {
             return sendJson(res, 200, result);
         }
         const appPage = ['/', '/board', '/create', '/bridge'].includes(pathname);
-        const heroVideo = /^\/assets\/network-hero-motion-[a-zA-Z0-9]+\.mp4$/.test(pathname);
-        if ((heroVideo && ['GET', 'HEAD'].includes(req.method)) ||
-            (req.method === 'GET' && (appPage || pathname === '/BOARD-LICENSE.txt' || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?|png|webp)$/.test(pathname)))) {
+        if (req.method === 'GET' && (appPage || pathname === '/BOARD-LICENSE.txt' || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?|png|webp)$/.test(pathname))) {
             const name = appPage ? 'index.html' : pathname.slice(1);
             let bytes;
             try {
@@ -338,7 +318,6 @@ createServer(async (req, res) => {
                 if (error.code === 'ENOENT') throw new RequestError(404, 'File not found.');
                 throw error;
             }
-            if (heroVideo) return sendHeroVideo(req, res, bytes);
             res.writeHead(200, { 'content-type': mime[name.split('.').at(-1)] });
             return res.end(bytes);
         }

@@ -8,7 +8,7 @@ await build({
     entryPoints: { app: here('./app.jsx') }, bundle: true, platform: 'browser', format: 'esm', target: ['es2022'],
     minify: true, outdir: here('../dist/web/'), assetNames: 'assets/[name]-[hash]',
     inject: [here('./buffer.mjs')], define: { 'process.env.NODE_ENV': '"production"', global: 'globalThis' },
-    loader: { '.woff2': 'file', '.woff': 'file', '.webp': 'file', '.mp4': 'file' },
+    loader: { '.woff2': 'file', '.woff': 'file', '.webp': 'file' },
 });
 await copyFile(here('./index.html'), here('../dist/web/index.html'));
 await copyFile(here('./BOARD-LICENSE'), here('../dist/web/BOARD-LICENSE.txt'));

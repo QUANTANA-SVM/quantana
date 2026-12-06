@@ -1,17 +1,15 @@
-.network-hero-video {
+.network-hero-canvas {
     position: absolute;
     z-index: -2;
     inset: 0 auto;
     left: 50%;
     width: clamp(690px, 100%, 1200px);
     height: 100%;
-    object-fit: cover;
     opacity: 0;
     pointer-events: none;
-    mask-image: linear-gradient(90deg, transparent, #000 7% 93%, transparent);
-    transform: translate3d(calc(-50% + var(--light-x, 0px)), var(--light-y, 0px), 0);
+    transform: translateX(-50%);
 }
-.network-hero-video[data-playing] { opacity: 1; }
+.network-hero-canvas[data-ready] { opacity: 1; }
 .network-hero h1 { text-shadow: 0 4px 4px #0004; }
 .network-hero-copy p { text-shadow: 0 2px 6px #0009; }
 .topbar-home { position: fixed; }
@@ -32,8 +30,18 @@
     min-height: 330px;
     border: 1px solid color-mix(in srgb, var(--card-edge) 44%, transparent);
     border-radius: 20px;
+    padding: 0;
     background: linear-gradient(154deg, var(--card-top), var(--card-bottom) 75%);
 }
+.protocol-card-link {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    padding: 24px;
+    border-radius: inherit;
+}
+.protocol-card-link:focus-visible { outline: 2px solid #ffffff80; outline-offset: -2px; }
 .protocol-features .protocol-card-svm {
     --card-light: #a5c7fb;
     --card-edge: #5f96c6;
@@ -63,6 +71,20 @@
     background: linear-gradient(145deg, #ffffff24, #0b111cbd);
 }
 .protocol-icon svg { color: var(--card-light); }
+.protocol-action {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    margin-left: auto;
+    border-radius: 8px;
+    background: linear-gradient(#ffffff08, #ffffff1a);
+    box-shadow: inset 0 1px #ffffff0d, 0 0 0 1px #ffffff40, inset 0 -1px #0003;
+}
+.protocol-card:hover .protocol-action, .protocol-card:focus-within .protocol-action {
+    box-shadow: inset 0 1px #ffffff0d, 0 0 0 1px #ffffff80, inset 0 -1px #0003;
+}
 .protocol-visual {
     position: relative;
     isolation: isolate;
@@ -81,9 +103,9 @@
     z-index: 3;
     opacity: 0;
     mix-blend-mode: soft-light;
-    background: radial-gradient(ellipse at 48% 44%, #fff4, transparent 53%, #0005);
+    background: radial-gradient(50% 50%, #0000 0%, #0004 80%);
 }
-.protocol-card:hover::after { opacity: 1; }
+.protocol-card:hover::after, .protocol-card:focus-within::after { opacity: 1; }
 .proof-preview { display: grid; align-content: center; gap: 7px; padding: 18px 24px; }
 .proof-preview::before {
     content: '';
@@ -152,7 +174,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .network-hero-video { transition: opacity 450ms ease-out, transform 360ms cubic-bezier(.2, .65, .25, 1); }
+    .network-hero-canvas { transition: opacity 360ms ease-out; }
     .topbar-home { animation: stage-arrival 500ms ease-out both; }
     .network-hero-copy > *, .network-hero-actions > * { animation: stage-arrival 600ms ease-out both; }
     .network-hero-copy > :nth-child(2) { animation-delay: 80ms; }
@@ -176,10 +198,7 @@
     .network-blocks[data-revealed] tbody tr { animation: block-arrival 440ms ease-out; }
 
     .protocol-card::after { transition: opacity 300ms ease; }
-    .protocol-features .protocol-card { transition-property: opacity, translate, border-color; }
-    .protocol-card:hover { border-color: color-mix(in srgb, var(--card-light) 56%, transparent); }
-    .protocol-card [class$="-preview"] { transition: transform 450ms cubic-bezier(.2, .65, .25, 1); }
-    .protocol-card:hover .proof-preview, .protocol-card:hover .runtime-preview, .protocol-card:hover .consensus-preview { transform: translateY(-4px); }
+    .protocol-action { transition: box-shadow 300ms ease; }
     .protocol-card[data-revealed] .proof-preview > div,
     .protocol-card[data-revealed] .runtime-preview > li,
     .protocol-card[data-revealed] .consensus-block { animation: stage-arrival 520ms ease-out both; animation-delay: calc(140ms + var(--reveal-delay, 0ms)); }
@@ -214,9 +233,10 @@
     100% { opacity: 1; scale: 1; }
 }
 @media (max-width: 760px) {
-    .network-hero-video { width: min(185vw, 850px); }
+    .network-hero-canvas { width: min(185vw, 850px); }
     .network-content section { scroll-margin-top: 98px; }
-    .protocol-features .protocol-card { padding: 20px; min-height: 290px; }
+    .protocol-features .protocol-card { min-height: 290px; }
+    .protocol-card-link { padding: 20px; }
     .protocol-visual { margin-inline: -20px; margin-bottom: -20px; }
     .proof-preview, .runtime-preview { padding-inline: 20px; }
 }

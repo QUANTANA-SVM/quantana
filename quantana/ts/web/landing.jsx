@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUpRight, Blocks, Braces, Copy, ShieldCheck } from 'lucide-react';
-import heroMotion from './landing-art/network-hero-motion.mp4';
+import { ArrowDown, ArrowRight, ArrowUpRight, Blocks, Braces, ChevronRight, Copy, ShieldCheck } from 'lucide-react';
+import { createHeroLight } from './hero-light.mjs';
 
 const integers = new Intl.NumberFormat('en-US');
 const decimals = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -11,59 +11,107 @@ const explorer = '/explorer';
 function HeroLight() {
     const ref = useRef(null);
     useEffect(() => {
-        const video = ref.current;
-        const hero = video.parentElement;
+        const canvas = ref.current;
+        const hero = canvas.parentElement;
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+        const events = new AbortController();
+        const passive = { passive: true, signal: events.signal };
+        let renderer, frame, lastFrame;
+        let elapsed = 0;
         let visible = !('IntersectionObserver' in window);
+        let lost = false;
+        let width, height;
+        let x = 0, y = 0, scroll = 0;
+        let targetX = 0, targetY = 0, targetScroll = 0;
+
+        function animate(now) {
+            frame = requestAnimationFrame(animate);
+            if (lastFrame && now - lastFrame < 28) return;
+            const delta = lastFrame ? Math.min((now - lastFrame) / 1000, 0.06) : 0;
+            lastFrame = now;
+            elapsed += delta;
+            const blend = 1 - Math.exp(-delta * 9);
+            x += (targetX - x) * blend;
+            y += (targetY - y) * blend;
+            scroll += (targetScroll - scroll) * blend;
+            const growth = 1 - Math.pow(1 - Math.min(elapsed / 1.75, 1), 3);
+            renderer.draw(elapsed, growth * (1 - 0.12 * scroll), scroll, x, y);
+            canvas.dataset.ready = '';
+        }
 
         function synchronize() {
-            if (reduced.matches || navigator.connection?.saveData) {
-                video.pause();
-                delete video.dataset.playing;
-                if (video.hasAttribute('src')) {
-                    video.removeAttribute('src');
-                    video.load();
-                }
-            } else if (visible && !video.ended) {
-                if (!video.hasAttribute('src')) video.src = heroMotion;
-                video.play().catch(() => {});
-            } else {
-                video.pause();
+            if (lost || reduced.matches || navigator.connection?.saveData) {
+                delete canvas.dataset.ready;
+                cancelAnimationFrame(frame);
+                frame = undefined;
+                lastFrame = undefined;
+                return;
             }
+            if (!visible || document.hidden) {
+                cancelAnimationFrame(frame);
+                frame = undefined;
+                lastFrame = undefined;
+                return;
+            }
+            if (!renderer) {
+                try { renderer = createHeroLight(canvas); }
+                catch { lost = true; return; }
+                if (!renderer) { lost = true; return; }
+                renderer.resize(width, height);
+            }
+            if (frame === undefined) frame = requestAnimationFrame(animate);
         }
 
-        function followPointer(event) {
-            if (event.pointerType !== 'mouse' || reduced.matches) return;
+        function updateScroll() {
             const rect = hero.getBoundingClientRect();
-            video.style.setProperty('--light-x', `${(event.clientX - rect.left - rect.width / 2) * 0.024}px`);
-            video.style.setProperty('--light-y', `${(event.clientY - rect.top - rect.height / 2) * 0.024}px`);
+            targetScroll = Math.min(1, Math.max(0, -rect.top / rect.height));
+        }
+        function resize() {
+            const rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const density = Math.min(window.devicePixelRatio || 1, 1.25, 1440 / rect.width);
+            const previousWidth = width, previousHeight = height;
+            width = Math.max(1, Math.round(rect.width * density));
+            height = Math.max(1, Math.round(rect.height * density));
+            if (width !== previousWidth || height !== previousHeight) renderer?.resize(width, height);
+            updateScroll();
+            synchronize();
+        }
+        function followPointer(event) {
+            if (event.pointerType !== 'mouse') return;
+            targetX = (2 * event.clientX / window.innerWidth - 1) * 0.3;
+            targetY = (2 * event.clientY / window.innerHeight - 1) * 0.3;
         }
         function centerLight() {
-            video.style.removeProperty('--light-x');
-            video.style.removeProperty('--light-y');
+            targetX = 0;
+            targetY = 0;
         }
 
-        const observer = 'IntersectionObserver' in window ? new IntersectionObserver(([entry]) => {
+        const viewport = 'IntersectionObserver' in window ? new IntersectionObserver(([entry]) => {
             visible = entry.isIntersecting;
             synchronize();
         }) : null;
-        observer?.observe(hero);
-        hero.addEventListener('pointermove', followPointer, { passive: true });
-        hero.addEventListener('pointerleave', centerLight);
-        reduced.addEventListener('change', synchronize);
-        synchronize();
+        const bounds = 'ResizeObserver' in window ? new ResizeObserver(resize) : null;
+        bounds?.observe(canvas);
+        viewport?.observe(hero);
+        hero.addEventListener('pointermove', followPointer, passive);
+        hero.addEventListener('pointerleave', centerLight, passive);
+        window.addEventListener('scroll', updateScroll, passive);
+        window.addEventListener('resize', resize, passive);
+        document.addEventListener('visibilitychange', synchronize, passive);
+        reduced.addEventListener('change', synchronize, passive);
+        canvas.addEventListener('webglcontextlost', () => { lost = true; synchronize(); }, passive);
+        resize();
         return () => {
-            video.pause();
-            observer?.disconnect();
-            hero.removeEventListener('pointermove', followPointer);
-            hero.removeEventListener('pointerleave', centerLight);
-            reduced.removeEventListener('change', synchronize);
+            cancelAnimationFrame(frame);
+            events.abort();
+            viewport?.disconnect();
+            bounds?.disconnect();
+            renderer?.dispose();
         };
     }, []);
 
-    return <video ref={ref} className="network-hero-video" aria-hidden="true" muted playsInline preload="none"
-        disablePictureInPicture onPlaying={event => { event.currentTarget.dataset.playing = ''; }}
-        onError={event => { delete event.currentTarget.dataset.playing; }}/>;
+    return <canvas ref={ref} className="network-hero-canvas" aria-hidden="true"/>;
 }
 
 function useLandingReveals(content) {
@@ -124,33 +172,42 @@ function BlockTable({ blocks }) {
     </table></div>;
 }
 
-function ProtocolFeatures() {
+function ProtocolCard({ variant, icon: Icon, title, href, follow, description, children }) {
+    return <article className={`protocol-card protocol-card-${variant}`} data-reveal="">
+        <a className="protocol-card-link" href={href} onClick={follow}>
+            <header><span className="protocol-icon"><Icon size={23}/></span><h3>{title}</h3>
+                <span className="protocol-action" aria-hidden="true"><ChevronRight size={17}/></span>
+            </header>
+            <p>{description}</p>
+            {children}
+        </a>
+    </article>;
+}
+
+function ProtocolFeatures({ follow }) {
     return <div className="protocol-features">
-        <article className="protocol-card protocol-card-falcon" data-reveal="">
-            <header><span className="protocol-icon"><ShieldCheck size={23}/></span><h3>Falcon‑512 authorization</h3></header>
-            <p>A 32-byte hash binds the account to its public key. Validators verify Falcon proofs and pass standard signer flags to programs.</p>
+        <ProtocolCard variant="falcon" icon={ShieldCheck} title="Falcon‑512 authorization" href={explorer}
+            description="A 32-byte hash binds the account to its public key. Validators verify Falcon proofs and pass standard signer flags to programs.">
             <dl className="protocol-visual proof-preview">
                 <div><dt>Public key</dt><dd>897 B</dd></div>
                 <div><dt>Padded signature</dt><dd>666 B</dd></div>
             </dl>
-        </article>
-        <article className="protocol-card protocol-card-svm" data-reveal="">
-            <header><span className="protocol-icon"><Braces size={23}/></span><h3>Agave and SVM</h3></header>
-            <p>Run Anchor programs and SPL tokens. Version 1 transactions carry Falcon proofs in a dedicated instruction.</p>
+        </ProtocolCard>
+        <ProtocolCard variant="svm" icon={Braces} title="Agave and SVM" href="/board" follow={follow}
+            description="Run Anchor programs and SPL tokens. Version 1 transactions carry Falcon proofs in a dedicated instruction.">
             <div className="protocol-visual">
                 <ul className="runtime-preview">
                     <li>sBPF execution</li><li>Program-derived addresses</li><li>Cross-program invocation</li><li>Token‑2022</li>
                 </ul>
             </div>
-        </article>
-        <article className="protocol-card protocol-card-validator" data-reveal="">
-            <header><span className="protocol-icon"><Blocks size={23}/></span><h3>Validator cryptography</h3></header>
-            <p>Validator identities, votes, gossip, and transport use classical cryptography. The test bridge uses Falcon on Quantana and Ed25519 on Solana.</p>
+        </ProtocolCard>
+        <ProtocolCard variant="validator" icon={Blocks} title="Validator cryptography" href="/bridge" follow={follow}
+            description="Validator identities, votes, gossip, and transport use classical cryptography. The test bridge uses Falcon on Quantana and Ed25519 on Solana.">
             <div className="protocol-visual consensus-preview" aria-hidden="true">
                 <div className="consensus-track"><span/><span/><span/></div>
                 <div className="consensus-block"><Blocks size={24}/></div>
             </div>
-        </article>
+        </ProtocolCard>
     </div>;
 }
 
@@ -201,7 +258,7 @@ export function NetworkLanding({ follow }) {
             </section>
             <section id="protocol" aria-labelledby="protocol-heading">
                 <div className="network-heading" data-reveal=""><div><h2 id="protocol-heading">Protocol</h2><p>Signature verification at the validator, with the standard SVM execution model.</p></div></div>
-                <ProtocolFeatures/>
+                <ProtocolFeatures follow={follow}/>
                 <dl className="protocol-data" data-reveal="">
                     <div><dt>Native asset</dt><dd>QTA · 9 decimals</dd></div>
                     <div><dt>Runtime version</dt><dd>{snapshot?.version ?? '—'}</dd></div>
