@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUpRight, Blocks, Braces, ChevronRight, Copy, ShieldCheck } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, Blocks, Braces, Copy, ShieldCheck } from 'lucide-react';
 import { createHeroLight } from './hero-light.mjs';
 
 const integers = new Intl.NumberFormat('en-US');
@@ -171,28 +171,24 @@ function BlockTable({ blocks, explorer }) {
     </table></div>;
 }
 
-function ProtocolCard({ variant, icon: Icon, title, href, follow, description, children }) {
+function ProtocolCard({ variant, icon: Icon, title, description, children }) {
     return <article className={`protocol-card protocol-card-${variant}`} data-reveal="">
-        <a className="protocol-card-link" href={href} onClick={follow}>
-            <header><span className="protocol-icon"><Icon size={23}/></span><h3>{title}</h3>
-                <span className="protocol-action" aria-hidden="true"><ChevronRight size={17}/></span>
-            </header>
-            <p>{description}</p>
-            {children}
-        </a>
+        <header><span className="protocol-icon" aria-hidden="true"><Icon size={23}/></span><h3>{title}</h3></header>
+        <p>{description}</p>
+        {children}
     </article>;
 }
 
-function ProtocolFeatures({ follow, links }) {
+function ProtocolFeatures() {
     return <div className="protocol-features">
-        <ProtocolCard variant="falcon" icon={ShieldCheck} title="Falcon‑512 authorization" href={links.explorer}
+        <ProtocolCard variant="falcon" icon={ShieldCheck} title="Falcon‑512 authorization"
             description="A 32-byte hash binds the account to its public key. Validators verify Falcon proofs and pass standard signer flags to programs.">
             <dl className="protocol-visual proof-preview">
                 <div><dt>Public key</dt><dd>897 B</dd></div>
                 <div><dt>Padded signature</dt><dd>666 B</dd></div>
             </dl>
         </ProtocolCard>
-        <ProtocolCard variant="svm" icon={Braces} title="Agave and SVM" href={links.launchpad} follow={follow}
+        <ProtocolCard variant="svm" icon={Braces} title="Agave and SVM"
             description="Run Anchor programs and SPL tokens. Version 1 transactions carry Falcon proofs in a dedicated instruction.">
             <div className="protocol-visual">
                 <ul className="runtime-preview">
@@ -200,8 +196,8 @@ function ProtocolFeatures({ follow, links }) {
                 </ul>
             </div>
         </ProtocolCard>
-        <ProtocolCard variant="validator" icon={Blocks} title="Validator cryptography" href={links.bridge} follow={follow}
-            description="Validator identities, votes, gossip, and transport use classical cryptography. The test bridge uses Falcon on Quantana and Ed25519 on Solana.">
+        <ProtocolCard variant="validator" icon={Blocks} title="Validator cryptography"
+            description="Validator identities and votes use Ed25519. Gossip and transport also use classical cryptography.">
             <div className="protocol-visual consensus-preview" aria-hidden="true">
                 <div className="consensus-track"><span/><span/><span/></div>
                 <div className="consensus-block"><Blocks size={24}/></div>
@@ -258,7 +254,7 @@ export function NetworkLanding({ follow, links }) {
             </section>
             <section id="protocol" aria-labelledby="protocol-heading">
                 <div className="network-heading" data-reveal=""><div><h2 id="protocol-heading">Protocol</h2><p>Signature verification at the validator, with the standard SVM execution model.</p></div></div>
-                <ProtocolFeatures follow={follow} links={links}/>
+                <ProtocolFeatures/>
                 <dl className="protocol-data" data-reveal="">
                     <div><dt>Native asset</dt><dd>QTA · 9 decimals</dd></div>
                     <div><dt>Runtime version</dt><dd>{snapshot?.version ?? '—'}</dd></div>
