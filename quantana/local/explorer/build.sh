@@ -3,6 +3,7 @@ set -euo pipefail
 
 checkout=${1:?usage: build.sh CHECKOUT PUBLIC_ORIGIN}
 public_origin=${2:?usage: build.sh CHECKOUT PUBLIC_ORIGIN}
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 revision=acbcdce9694c3664d232cb4fd795639aabe6414b
 
 if [[ ! -d "$checkout/.git" ]]; then
@@ -71,8 +72,9 @@ writeFileSync(programs, upstream(programs).replace(
 writeFileSync(layout, upstream(layout)
     .replace('Inspect transactions, accounts, blocks, and more on the Solana blockchain', 'Explore blocks, accounts, and Falcon transactions on Quantana Mainnet')
     .replace('Explorer | Solana', 'Quantana Explorer')
-    .replace('href="/apple-touch-icon.png"', 'href="/explorer/apple-touch-icon.png"')
-    .replace(/href="\/favicon/g, 'href="/explorer/favicon')
+    .replace("manifest: '/manifest.json'", "manifest: '/explorer/manifest.json'")
+    .replace(/^.*<link rel="(?:apple-touch-icon|icon)".*(?:\.ico|\.png).*\n/gm, '')
+    .replace('href="/favicon.svg"', 'href="/explorer/favicon.svg"')
     .replace("import { CookieConsent } from '@/app/features/cookie';\n", '')
     .replace('                <CookieConsent />\n', ''));
 writeFileSync('app/@analytics/default.tsx', 'export default function Analytics() { return null; }\n');
@@ -88,6 +90,7 @@ for (const file of viewFiles) {
     if (updated !== source) writeFileSync(file, updated);
 }
 JS
+node "$script_dir/branding.mjs"
 
 export NEXT_PUBLIC_TESTNET_RPC_URL="$public_origin/explorer-rpc"
 export TESTNET_RPC_URL=http://127.0.0.1:4173/explorer-rpc

@@ -45,6 +45,8 @@ Each HTTPS hostname has its own browser vault. Open the wallet on the original h
 
 The [hosted explorer](https://quantana.technology/explorer) uses the MIT-licensed [Solana Foundation Explorer](https://github.com/solana-foundation/explorer/tree/acbcdce9694c3664d232cb4fd795639aabe6414b) with Quantana Mainnet selected. The explorer reads blocks, accounts, and transactions directly from the validator. Quantana amounts are displayed in QTA, and the version 1 authorization instruction is labeled Falcon‑512 Authorization. Historical results reflect the validator's ledger retention. Its `/explorer-rpc` endpoint accepts a bounded list of read-only methods.
 
+The Explorer dashboard shows the RPC-reported circulating supply and active stake, a finalized transaction count, and TPS samples that include validator votes. The transaction count changes when the RPC supplies a new value. The dashboard omits Solana-specific release schedules, developer promotions, and confirmation-stat links.
+
 On the server, create `/opt/quantana-explorer` owned by `quantana`. Install the upstream toolchain with `npm install --prefix /opt/quantana-explorer-runtime --save-exact node@24.22.1 pnpm@10.17.1`, prepend `/opt/quantana-explorer-runtime/node_modules/.bin` to `PATH`, and run `quantana/local/explorer/build.sh /opt/quantana-explorer https://144.31.103.70:8443` as `quantana`. Install `quantana/local/explorer/quantana-explorer.service` in `/etc/systemd/system`, then run `systemctl daemon-reload` and `systemctl enable --now quantana-explorer`. Nginx forwards `/explorer` and its subpaths to port 4174 on loopback.
 
 The **Get 5 QTA** button uses a separate funded Falcon wallet named `faucet.json` in that directory. The faucet issues one grant per wallet address while funds last.
