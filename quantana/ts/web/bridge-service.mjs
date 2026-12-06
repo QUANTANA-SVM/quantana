@@ -233,6 +233,7 @@ async function sweepDeposit(bridge, deposit, authority) {
     const payer = solanaFeePayer ?? operator;
     const origin = key(deposit.deposit_account);
     const instructions = [
+        createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, vault, operator.publicKey, mint, token),
         createTransferCheckedInstruction(origin, mint, vault, authority.publicKey, BigInt(deposit.amount), BRIDGE_DECIMALS, [], token),
     ];
     if (deposit.fee_amount > 0) {
@@ -296,20 +297,25 @@ const minimum = (a, b) => a < b ? a : b;
 const nonnegative = value => value > 0n ? value : 0n;
 
 async function liquidity(bridge) {
-    const { route, capacity, chain, holding, vault, token, nativeBalances, db, deposits } = bridge;
+    const { route, capacity, chain, holding, mint, operator, vault, token, nativeBalances, db, deposits } = bridge;
     const { exposure, redeemable, pendingSpl, pendingNative, pendingNativeCount } = availability(db);
-    const [{ value: nativeLamports }, demo, escrow] = await Promise.all([
+    const [{ value: nativeLamports }, demo, vaultInfo] = await Promise.all([
         nativeBalances.getBalance(route.quantanaVault, { commitment: finality }).send({ abortSignal: AbortSignal.timeout(10_000) }),
         holding ? getAccount(chain, holding, finality, token) : { amount: 0n },
-        getAccount(chain, vault, finality, token),
+        chain.getAccountInfo(vault, finality),
     ]);
+    const escrow = vaultInfo ? unpackAccount(vault, vaultInfo, token) : null;
+    if (escrow && (!escrow.owner.equals(operator.publicKey) || !escrow.mint.equals(mint) || escrow.isFrozen)) {
+        throw new Error('Invalid Solana reserve account');
+    }
+    const vaultAtoms = escrow?.amount ?? 0n;
     const nativeFees = (pendingNativeCount + 1n) * QUANTANA_TRANSFER_FEE;
     const availableNative = nonnegative(nativeLamports - nativeFees) / QTA_RATIO - pendingNative;
     const forwardLimit = minimum(capacity - exposure, availableNative);
     return {
-        exposure, redeemable, vaultAtoms: escrow.amount, demoBalanceAtoms: demo.amount,
+        exposure, redeemable, vaultAtoms, demoBalanceAtoms: demo.amount,
         forwardAvailableAtoms: nonnegative(deposits ? forwardLimit : minimum(forwardLimit, demo.amount)),
-        reverseAvailableAtoms: nonnegative(minimum(redeemable, escrow.amount - pendingSpl)),
+        reverseAvailableAtoms: nonnegative(minimum(redeemable, vaultAtoms - pendingSpl)),
     };
 }
 

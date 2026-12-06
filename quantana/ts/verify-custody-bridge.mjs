@@ -93,8 +93,11 @@ const chain = new Connection(config.solana, 'confirmed');
 const mint = new PublicKey(start.mint);
 const program = TOKEN_2022_PROGRAM_ID;
 const ata = owner => getAssociatedTokenAddressSync(mint, owner, false, program);
-const vault = await getAccount(chain, new PublicKey(start.solanaVault), 'finalized', program);
-const operator = vault.owner.toBase58();
+const operatorKeypair = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(
+    await readFile(join(state, 'solana-operator-keypair.json'), 'utf8'),
+)));
+const operator = operatorKeypair.publicKey.toBase58();
+assert.equal(start.solanaVault, ata(operatorKeypair.publicKey).toBase58());
 const solanaFeePayer = start.solanaFeePayer;
 
 async function checkSolanaPayment(signature, authority, fallbackPayer) {

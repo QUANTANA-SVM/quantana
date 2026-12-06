@@ -209,6 +209,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
             <p className="muted small">Deposits and withdrawals open once the Solana mint is configured.</p>
             <dl className="review-rows">
                 <div><dt>Maximum route capacity</dt><dd>{display(BigInt(route.capacityAtoms))} QUANTANA</dd></div>
+                <div><dt>Rate</dt><dd>1:1</dd></div>
                 <div><dt>Solana token</dt><dd>{assetSymbol}</dd></div>
                 <div><dt>Solana mint</dt><dd>Awaiting configuration</dd></div>
                 {route.depositWindowSeconds && <div><dt>Deposit window</dt><dd>{route.depositWindowSeconds / 60} minutes</dd></div>}
