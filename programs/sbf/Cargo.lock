@@ -211,6 +211,7 @@ dependencies = [
  "ed25519-dalek 1.0.1",
  "libsecp256k1",
  "openssl",
+ "quantana-auth",
  "solana-ed25519-program",
  "solana-keccak-hasher",
  "solana-message",
@@ -233,6 +234,7 @@ name = "agave-reserved-account-keys"
 version = "4.4.2"
 dependencies = [
  "agave-feature-set",
+ "quantana-auth",
  "solana-pubkey 4.3.0",
  "solana-sdk-ids",
 ]
@@ -1096,8 +1098,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "90dbd31c98227229239363921e60fcf5e558e43ec69094d46fc4996f08d1d5bc"
 dependencies = [
  "bitcoin_hashes",
- "rand 0.7.3",
- "rand_core 0.5.1",
+ "rand 0.8.6",
+ "rand_core 0.6.4",
  "serde",
  "unicode-normalization",
 ]
@@ -2068,6 +2070,12 @@ name = "downcast"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1435fa1053d8b2fbbe9be7e97eca7f33d37b28409959813daefc1446a14247f1"
+
+[[package]]
+name = "dunce"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "eager"
@@ -3760,9 +3768,9 @@ dependencies = [
 
 [[package]]
 name = "log"
-version = "0.4.34"
+version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
+checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lru"
@@ -4406,6 +4414,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcrypto-falcon"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01a0e72acca23e8bc9886f26396adbc1a2c71fc0b841723415ee245cdc5b395c"
+dependencies = [
+ "cc",
+ "glob",
+ "libc",
+ "pqcrypto-internals",
+ "pqcrypto-traits",
+]
+
+[[package]]
+name = "pqcrypto-internals"
+version = "0.2.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4a326caf27cbf2ac291ca7fd56300497ba9e76a8cc6a7d95b7a18b57f22b61d"
+dependencies = [
+ "cc",
+ "dunce",
+ "getrandom 0.3.1",
+ "libc",
+]
+
+[[package]]
+name = "pqcrypto-traits"
+version = "0.3.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94e851c7654eed9e68d7d27164c454961a616cf8c203d500607ef22c737b51bb"
+
+[[package]]
 name = "predicates"
 version = "3.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4606,6 +4645,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "quantana-auth"
+version = "0.1.0"
+dependencies = [
+ "agave-transaction-view",
+ "pqcrypto-falcon",
+ "pqcrypto-traits",
+ "sha2 0.10.9",
+ "solana-hash",
+ "solana-message",
+ "solana-pubkey 4.3.0",
+ "solana-signature",
 ]
 
 [[package]]
@@ -5203,7 +5256,7 @@ dependencies = [
  "security-framework 3.7.0",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.0",
 ]
 
 [[package]]
@@ -6695,9 +6748,8 @@ dependencies = [
  "crossbeam-channel",
  "log",
  "num_cpus",
+ "quantana-auth",
  "rayon",
- "smallvec",
- "solana-address 2.7.0",
  "solana-bls-signatures",
  "solana-clock 4.0.0",
  "solana-cost-model",
@@ -7544,6 +7596,7 @@ dependencies = [
  "log",
  "nix",
  "num_cpus",
+ "quantana-auth",
  "rand 0.9.4",
  "rayon",
  "serde",
@@ -7979,6 +8032,7 @@ version = "4.4.2"
 dependencies = [
  "agave-feature-set",
  "agave-snapshots",
+ "agave-transaction-view",
  "agave-votor-messages",
  "base64 0.23.1",
  "bs58",
@@ -7992,6 +8046,7 @@ dependencies = [
  "jsonrpc-pubsub",
  "libc",
  "log",
+ "quantana-auth",
  "rayon",
  "regex",
  "serde",
@@ -8187,6 +8242,7 @@ dependencies = [
  "num-derive 0.5.1",
  "num-traits",
  "qualifier_attr",
+ "quantana-auth",
  "rand 0.9.4",
  "rayon",
  "regex",
@@ -8295,6 +8351,7 @@ dependencies = [
  "agave-transaction-view",
  "bytes",
  "lazy-lru",
+ "quantana-auth",
  "rand 0.9.4",
  "solana-compute-budget",
  "solana-compute-budget-instruction",
