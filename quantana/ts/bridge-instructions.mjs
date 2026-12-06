@@ -5,6 +5,8 @@ import { PublicKey, SystemProgram, TransactionInstruction } from '@solana/web3.j
 export const BRIDGE_DECIMALS = 6;
 export const QTA_RATIO = 1000n;
 export const BRIDGE_CAP = 2_000_000n;
+export const MAX_CUSTODY_CAPACITY = 1_000_000_000n * 10n ** BigInt(BRIDGE_DECIMALS);
+export const QUANTANA_TRANSFER_FEE = 5_000n;
 
 export const bridgePda = (program, ...seeds) => PublicKey.findProgramAddressSync(seeds.map(seed =>
     seed instanceof PublicKey ? seed.toBuffer() : Buffer.from(seed)), program)[0];

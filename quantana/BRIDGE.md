@@ -1,21 +1,21 @@
 # Solana ↔ Quantana test bridges
 
-Quantana includes three separate test flows. The hosted web app uses backend custody. Dedicated local scripts also exercise a contract escrow and a burn-and-mint mock relay.
+Quantana includes three separate test flows. The public Bridge is in prelaunch while the Solana mint is pending. Local scripts can exercise backend custody, contract escrow, and a burn-and-mint mock relay.
 
 | Mode | Custody and settlement | Entry point |
 | --- | --- | --- |
-| Backend custody | Backend controls both reserves. A journal records two signed transfers. | [Bridge web app](https://quantana.technology/bridge) |
+| Backend custody | Backend controls both reserves. A journal records two signed transfers. | [Local setup](#local-setup) |
 | Contract escrow | Programs control PDA reserves. A trusted relayer authorizes delivery after source finality. | `quantana/demos/native-bridge.sh` |
 | Burn-and-mint mock | Burns and mints fixture tokens on two isolated Quantana ledgers. A PDA receipt prevents duplicate minting. | [End-to-end demo](README.md#end-to-end-demo) |
 
 ## Backend custody
 
-The default hosted route exchanges a fixed-supply, six-decimal Solana localnet Token-2022 mint, shown as TEST, for native QUANTANA at 1:1. Both RPCs are loopback-only from the backend's perspective. The service verifies the actual genesis of each ledger and binds the journal to the route and reserve accounts. It accepts a test mint with mint and freeze authorities disabled and an empty extension payload.
+The local demo route exchanges a fixed-supply, six-decimal Solana localnet Token-2022 mint, shown as TEST, for native QUANTANA at 1:1. Both RPCs are loopback-only from the backend's perspective. The service verifies the actual genesis of each ledger and binds the journal to the route and reserve accounts. It accepts a test mint with mint and freeze authorities disabled and an empty extension payload.
 
 - **Solana → Quantana.** A browser Falcon proof binds the route, genesis hashes, mint, reserves, user, amount, and nonce. The backend locks TEST from the demo wallet or collects from a generated deposit address. After Solana finality it pays QUANTANA from its native reserve with a Falcon signature.
 - **Quantana → Solana.** The browser signs a native transfer to the reserve and includes the order ID in a Memo instruction. The backend checks the recipient, amount, memo, and authorization through signature-checked simulation. It releases TEST after Quantana finality. In deposit-address mode, the Falcon proof also binds the destination Solana wallet.
 
-The **2 QUANTANA capacity** caps outstanding issuance and pending deposits. It is independent of the actual reserve wallet balance and the native supply. Reverse capacity depends on completed inbound orders and TEST in the vault. Limit checks use integer test-token atoms, while the Quantana transfer uses nine-decimal native atoms.
+Route capacity caps outstanding issuance and pending deposits. The local default is 2 QUANTANA. Set `capacityAtoms` in the custody configuration as a decimal string in six-decimal route units, up to `"1000000000000000"` for one billion QUANTANA. The service checks available reserve balances, pending orders, and the next payout's Quantana network fee when admitting new orders. Reverse capacity depends on completed inbound orders and uncommitted tokens in the Solana vault. Quantana wire transfers use nine-decimal native atoms.
 
 The service records signed transaction bytes, blockhash validity information, and IDs in SQLite before broadcast. A retry or restart checks the original signatures and can re-send the same signed bytes. Requests with the same order ID return the existing receipt. Expired or ambiguous signed transfers can move to manual review with the reserve held. Both reserve accounts remain under operator control.
 
@@ -105,4 +105,6 @@ The fixture uses a prefunded reserve and a 2 QUANTANA issuance limit. The Solana
 
 ## Live asset boundary
 
-The shipped web bridge is configured for TEST on a separate Solana localnet genesis. A live asset route needs its own mint and token program verification, reserve funding, accounting, and operational policies. The existing bridge deployments are for test assets. [Pump.fun coin creation reference](https://github.com/pump-fun/pump-public-docs/blob/main/docs/instructions/COIN_CREATION.md)
+For a public prelaunch, set `QTA_BRIDGE_PENDING_CAPACITY_ATOMS=1000000000000000` on the web service. The page shows the planned capacity while deposit, lock, and settlement endpoints return HTTP 503. Check outstanding orders before pausing an existing route.
+
+A live asset route needs its own Solana mint and token program verification, reserve funding, accounting, and operational policies. [Pump.fun coin creation reference](https://github.com/pump-fun/pump-public-docs/blob/main/docs/instructions/COIN_CREATION.md)

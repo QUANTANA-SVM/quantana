@@ -21,6 +21,7 @@ Open `http://127.0.0.1:4173/`. The Node service reads the deployment configurati
 | `QTA_LAUNCHPAD_CONFIG` | `quantana-state/launchpad/config.json`. Includes the loopback RPC, genesis, Launchpad and Raydium program IDs, and admin and fee accounts. |
 | `QTA_WEB_STATE` | `quantana-state/web`. Stores creator-signed metadata, images, and faucet claims. |
 | `QTA_CUSTODY_BRIDGE_DIR` | `quantana-state/custody-bridge`. See the [Bridge guide](BRIDGE.md#local-setup) for required test fixtures. |
+| `QTA_BRIDGE_PENDING_CAPACITY_ATOMS` | Enables the public prelaunch state and sets its displayed capacity in six-decimal route units. Transfer endpoints are closed in this state. |
 | `QTA_WEB_PORT` | `4173` on loopback. |
 | `QTA_WEB_PUBLIC_ORIGIN` and `QTA_WEB_PUBLIC_ORIGINS` | One HTTPS origin and an optional comma-separated list. Include a port if the browser origin has one. Preserve the request's Host header through the proxy. |
 | `QTA_WEB_APP_SUBDOMAINS` | Set to `1` after validating the optional subdomain setup. |
@@ -45,7 +46,7 @@ The trade form accepts a QUANTANA buy budget or a token amount to sell. The curv
 
 ## Bridge
 
-Open `/bridge` with both local chains running. The hosted demo uses the fixed TEST mint and native QUANTANA at a 1:1 rate. The route has a 2 QUANTANA outstanding issuance limit and displays the amount available to redeem. The browser stores the transfer ID and can resume progress after reload.
+Open `/bridge` with both local chains running to use the custody demo. Its default limit is 2 QUANTANA, and the page displays the liquidity available in each direction. The browser stores the transfer ID and can resume progress after reload. The hosted page currently displays a prelaunch state with a maximum route capacity of one billion QUANTANA.
 
 The backend supports separate user deposit addresses and a dedicated SOL fee payer on an isolated test route. On Quantana, a Falcon signature binds the native transfer to the order. The service waits for source finality and returns both transaction IDs when available. [Custody, setup, and limits](BRIDGE.md)
 

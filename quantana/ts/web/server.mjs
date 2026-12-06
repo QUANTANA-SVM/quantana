@@ -134,6 +134,7 @@ function serializeBridge(work) {
 const bridge = bridgeService({
     genesis, verify, serialize: serializeBridge,
     state: process.env.QTA_CUSTODY_BRIDGE_DIR ?? join(root, 'quantana-state/custody-bridge'),
+    pendingCapacityAtoms: process.env.QTA_BRIDGE_PENDING_CAPACITY_ATOMS,
 });
 
 const methods = new Set(['getGenesisHash', 'getHealth', 'getAccountInfo', 'getMultipleAccounts', 'getBalance', 'getBlockHeight',

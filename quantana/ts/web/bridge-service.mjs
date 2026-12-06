@@ -2,14 +2,14 @@ import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { AccountRole, getBase58Decoder, getCompiledTransactionMessageDecoder } from '@solana/kit';
+import { AccountRole, createSolanaRpc, getBase58Decoder, getCompiledTransactionMessageDecoder } from '@solana/kit';
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import {
     createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAccount,
     getAssociatedTokenAddressSync, getMint, TokenAccountNotFoundError, TOKEN_2022_PROGRAM_ID,
 } from '@solana/spl-token';
 import { AUTHORIZATION_PROGRAM, Rpc, signTransaction, transactionId, Wallet } from '../dist/sdk.js';
-import { BRIDGE_CAP, BRIDGE_DECIMALS, QTA_RATIO } from '../bridge-instructions.mjs';
+import { BRIDGE_CAP, BRIDGE_DECIMALS, MAX_CUSTODY_CAPACITY, QTA_RATIO, QUANTANA_TRANSFER_FEE } from '../bridge-instructions.mjs';
 import { addressDepositScope, BRIDGE_MEMO_PROGRAM as memoProgram, bridgeMemo, bridgeOrderId, bridgeScope } from './proofs.mjs';
 
 const finality = 'finalized';
@@ -31,10 +31,19 @@ function rpcUrl(url) {
     return url;
 }
 
+const positiveAtoms = /^[1-9]\d{0,15}$/;
+
+function routeCapacity(value = String(BRIDGE_CAP)) {
+    if (typeof value !== 'string' || !positiveAtoms.test(value) || BigInt(value) > MAX_CUSTODY_CAPACITY) {
+        throw new Error('Invalid custody bridge capacity');
+    }
+    return BigInt(value);
+}
+
 function amountAndNonce(input) {
     const { amount, nonce } = input;
-    if (typeof amount !== 'string' || !/^[1-9]\d{0,6}$/.test(amount)
-        || BigInt(amount) > BRIDGE_CAP || typeof nonce !== 'string'
+    if (typeof amount !== 'string' || !positiveAtoms.test(amount)
+        || BigInt(amount) > MAX_CUSTODY_CAPACITY || typeof nonce !== 'string'
         || !/^(?:0|[1-9]\d{0,19})$/.test(nonce) || BigInt(nonce) >= 2n ** 64n) {
         fail(400, 'Invalid bridge amount or nonce.');
     }
@@ -137,8 +146,10 @@ async function addressDepositSettings(state, config, db) {
 async function connect(state, genesis) {
     const read = async file => JSON.parse(await readFile(join(state, file), 'utf8'));
     const config = await read('config.json');
+    const capacity = routeCapacity(config.capacityAtoms);
     const spl = new Rpc(rpcUrl(config.solana));
     const native = new Rpc(rpcUrl(config.quantana));
+    const nativeBalances = createSolanaRpc(native.url);
     const chain = new Connection(spl.url, 'confirmed');
     const [solanaGenesis, quantanaGenesis] = await Promise.all([
         spl.request('getGenesisHash'), native.request('getGenesisHash'),
@@ -170,7 +181,7 @@ async function connect(state, genesis) {
         db.close();
         throw error;
     });
-    return { route, spl, native, chain, vault, holding, mint, operator, demo, falcon, db, deposits, solanaFeePayer };
+    return { route, spl, native, nativeBalances, capacity, chain, vault, holding, mint, operator, demo, falcon, db, deposits, solanaFeePayer };
 }
 
 async function classicWire(rpc, payer, instructions, extraSigners = []) {
@@ -230,16 +241,53 @@ async function falconPayment(bridge, order) {
 }
 
 function availability(db) {
-    const { exposure, redeemable } = db.prepare(`
+    const orders = db.prepare(`
         SELECT
             COALESCE(SUM(CASE WHEN source = 'solana' AND stage != 'failed' THEN amount
                 WHEN source = 'quantana' AND stage = 'complete' THEN -amount ELSE 0 END), 0) AS exposure,
             COALESCE(SUM(CASE WHEN source = 'solana' AND stage = 'complete' THEN amount
-                WHEN source = 'quantana' AND stage != 'failed' THEN -amount ELSE 0 END), 0) AS redeemable
+                WHEN source = 'quantana' AND stage != 'failed' THEN -amount ELSE 0 END), 0) AS redeemable,
+            COALESCE(SUM(CASE WHEN source = 'solana' AND stage NOT IN ('complete', 'failed')
+                THEN amount ELSE 0 END), 0) AS pendingNative,
+            COUNT(CASE WHEN source = 'solana' AND stage NOT IN ('complete', 'failed')
+                THEN 1 END) AS pendingNativeCount,
+            COALESCE(SUM(CASE WHEN source = 'quantana' AND stage NOT IN ('complete', 'failed')
+                THEN amount ELSE 0 END), 0) AS pendingSpl
         FROM orders
-    `).get();
-    const { reserved } = db.prepare("SELECT COALESCE(SUM(amount), 0) AS reserved FROM address_deposits WHERE stage = 'awaiting-deposit'").get();
-    return { exposure: BigInt(exposure) + BigInt(reserved), redeemable: BigInt(redeemable) };
+    `);
+    const pending = db.prepare(`
+        SELECT COALESCE(SUM(amount), 0) AS reserved, COUNT(*) AS count
+        FROM address_deposits WHERE stage = 'awaiting-deposit'
+    `);
+    orders.setReadBigInts(true);
+    pending.setReadBigInts(true);
+    const { exposure, redeemable, pendingNative, pendingNativeCount, pendingSpl } = orders.get();
+    const { reserved, count } = pending.get();
+    return {
+        exposure: exposure + reserved, redeemable, pendingSpl,
+        pendingNative: pendingNative + reserved, pendingNativeCount: pendingNativeCount + count,
+    };
+}
+
+const minimum = (a, b) => a < b ? a : b;
+const nonnegative = value => value > 0n ? value : 0n;
+
+async function liquidity(bridge) {
+    const { route, capacity, chain, holding, vault, nativeBalances, db, deposits } = bridge;
+    const { exposure, redeemable, pendingSpl, pendingNative, pendingNativeCount } = availability(db);
+    const [{ value: nativeLamports }, demo, escrow] = await Promise.all([
+        nativeBalances.getBalance(route.quantanaVault, { commitment: finality }).send({ abortSignal: AbortSignal.timeout(10_000) }),
+        getAccount(chain, holding, finality, token),
+        getAccount(chain, vault, finality, token),
+    ]);
+    const nativeFees = (pendingNativeCount + 1n) * QUANTANA_TRANSFER_FEE;
+    const availableNative = nonnegative(nativeLamports - nativeFees) / QTA_RATIO - pendingNative;
+    const forwardLimit = minimum(capacity - exposure, availableNative);
+    return {
+        exposure, redeemable, vaultAtoms: escrow.amount, demoBalanceAtoms: demo.amount,
+        forwardAvailableAtoms: nonnegative(deposits ? forwardLimit : minimum(forwardLimit, demo.amount)),
+        reverseAvailableAtoms: nonnegative(minimum(redeemable, escrow.amount - pendingSpl)),
+    };
 }
 
 function receipt(order, deposit) {
@@ -268,7 +316,12 @@ async function progress(rpc, wire, signature, height) {
     return 'pending';
 }
 
-export function bridgeService({ genesis, state, verify, serialize }) {
+export function bridgeService({ genesis, state, verify, serialize, pendingCapacityAtoms }) {
+    const pending = pendingCapacityAtoms == null ? null : routeCapacity(pendingCapacityAtoms);
+    function requireActiveRoute() {
+        if (pending !== null) fail(503, 'Bridge transfers open once the Solana token is configured.');
+    }
+
     let connecting;
     function client() {
         connecting ??= connect(state, genesis).catch(error => {
@@ -280,15 +333,16 @@ export function bridgeService({ genesis, state, verify, serialize }) {
     }
 
     async function status() {
-        const { route, chain, holding, vault, db, deposits, solanaFeePayer } = await client();
-        const [demo, escrow] = await Promise.all([
-            getAccount(chain, holding, finality, token), getAccount(chain, vault, finality, token),
-        ]);
-        const { exposure, redeemable } = availability(db);
+        if (pending !== null) return { mode: 'awaiting-mint', capacityAtoms: pending.toString() };
+        const bridge = await client();
+        const { route, capacity, deposits, solanaFeePayer } = bridge;
+        const { exposure, redeemable, vaultAtoms, demoBalanceAtoms, forwardAvailableAtoms, reverseAvailableAtoms } = await liquidity(bridge);
         return { ...route, ...(solanaFeePayer ? { solanaFeePayer: solanaFeePayer.publicKey.toBase58() } : {}), ...(deposits ? {
             depositAddresses: true, depositFeeAtoms: deposits.feeAtoms, depositFeeWallet: deposits.feeWallet,
-        } : {}), lockedAtoms: exposure.toString(), redeemableAtoms: redeemable.toString(),
-            vaultAtoms: escrow.amount.toString(), demoBalanceAtoms: demo.amount.toString(), recordRentAtoms: '0' };
+        } : {}), capacityAtoms: capacity.toString(), forwardAvailableAtoms: forwardAvailableAtoms.toString(),
+            reverseAvailableAtoms: reverseAvailableAtoms.toString(), lockedAtoms: exposure.toString(),
+            redeemableAtoms: redeemable.toString(), vaultAtoms: vaultAtoms.toString(),
+            demoBalanceAtoms: demoBalanceAtoms.toString(), recordRentAtoms: '0' };
     }
 
     function orderInput(input) {
@@ -303,7 +357,9 @@ export function bridgeService({ genesis, state, verify, serialize }) {
     }
 
     async function openDeposit(input) {
-        const { route, deposits, db, mint } = await client();
+        requireActiveRoute();
+        const bridge = await client();
+        const { route, deposits, db, mint, capacity } = bridge;
         if (!deposits) fail(503, 'Deposit addresses are unavailable for this route.');
         const { wallet, amount, nonce } = orderInput(input);
         const terms = { ...route, depositFeeAtoms: deposits.feeAtoms, depositFeeWallet: deposits.feeWallet };
@@ -312,10 +368,11 @@ export function bridgeService({ genesis, state, verify, serialize }) {
         const id = bridgeOrderId(scope);
         const prior = db.prepare('SELECT * FROM address_deposits WHERE id = ?').get(id);
         if (prior) return receipt(db.prepare('SELECT * FROM orders WHERE id = ?').get(id), prior);
+        if (BigInt(amount) > capacity) fail(400, 'This amount exceeds the configured bridge capacity.');
         if (db.prepare("SELECT 1 FROM address_deposits WHERE wallet = ? AND stage = 'awaiting-deposit'").get(wallet)) {
             fail(409, 'This wallet already has a deposit address waiting for funds.');
         }
-        if (BigInt(amount) + availability(db).exposure > BRIDGE_CAP) {
+        if (BigInt(amount) > (await liquidity(bridge)).forwardAvailableAtoms) {
             fail(409, 'This amount exceeds the available bridge reserve.');
         }
         const { publicKey: owner } = depositSigner(deposits.secret, id);
@@ -335,8 +392,9 @@ export function bridgeService({ genesis, state, verify, serialize }) {
     }
 
     async function lock(source, input) {
+        requireActiveRoute();
         const bridge = await client();
-        const { route, db, deposits } = bridge;
+        const { route, db, deposits, capacity } = bridge;
         const { wallet, amount, nonce } = orderInput(input);
         const fromSolana = source === 'solana';
         const recipient = !fromSolana && input.recipient != null ? solanaRecipient(input.recipient).toBase58() : null;
@@ -346,10 +404,11 @@ export function bridgeService({ genesis, state, verify, serialize }) {
         const previous = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
         if (previous) return receipt(previous);
 
+        if (fromSolana && BigInt(amount) > capacity) fail(400, 'This amount exceeds the configured bridge capacity.');
         if (deposits && fromSolana) fail(409, 'Open a Solana deposit address for this route.');
         if (deposits && !recipient) fail(400, 'Enter the wallet that should receive the Solana tokens.');
-        const { exposure, redeemable } = availability(db);
-        if (BigInt(amount) > (fromSolana ? BRIDGE_CAP - exposure : redeemable)) {
+        const { forwardAvailableAtoms, reverseAvailableAtoms } = await liquidity(bridge);
+        if (BigInt(amount) > (fromSolana ? forwardAvailableAtoms : reverseAvailableAtoms)) {
             fail(409, 'This amount exceeds the available bridge reserve.');
         }
         const sourceRpc = fromSolana ? bridge.spl : bridge.native;
@@ -373,6 +432,7 @@ export function bridgeService({ genesis, state, verify, serialize }) {
     }
 
     async function settle(input) {
+        requireActiveRoute();
         if (typeof input.record !== 'string' || !/^[0-9a-f]{64}$/.test(input.record)) fail(400, 'Invalid bridge order.');
         const { db } = await client();
         return receipt(db.prepare('SELECT * FROM orders WHERE id = ?').get(input.record),
@@ -454,7 +514,7 @@ export function bridgeService({ genesis, state, verify, serialize }) {
 
     let ticking = false;
     const timer = setInterval(async () => {
-        if (ticking) return;
+        if (pending !== null || ticking) return;
         ticking = true;
         try {
             const bridge = await client();

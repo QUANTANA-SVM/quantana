@@ -146,7 +146,7 @@ The browser provides creator-signed metadata and image uploads, a coin board, ex
 
 ### Solana ↔ Quantana test bridge
 
-The hosted route pairs a Solana **localnet** Token-2022 mint, shown as TEST, with native QUANTANA at 1:1. The maximum outstanding test issuance is 2 QUANTANA. This limit and the live balance of each reserve are separate quantities. QUANTANA payouts transfer funds from a funded Falcon reserve. Reverse payouts release TEST held on Solana.
+The hosted Bridge displays a planned capacity of **1,000,000,000 QUANTANA** and awaits the Solana mint. The local custody demo pairs a Solana **localnet** Token-2022 mint, shown as TEST, with native QUANTANA at 1:1. The local default capacity is 2 QUANTANA. Each route also checks the funded reserves and pending payouts before accepting a transfer. QUANTANA payouts transfer funds from a funded Falcon reserve. Reverse payouts release tokens held on Solana.
 
 ```mermaid
 sequenceDiagram
@@ -162,7 +162,7 @@ sequenceDiagram
     S-->>R: Payout finalizes
 ```
 
-The backend supports optional per-order deposit addresses, a token fee destination, and a dedicated SOL fee payer for collection and payout. These options were tested locally. The public route currently uses the demo deposit wallet. SQLite stores signed bytes and signatures so restarts can resume settlement. The backend holds both reserves and acts on finalized source transactions.
+The backend supports optional per-order deposit addresses, a token fee destination, and a dedicated SOL fee payer for collection and payout. These options were tested locally. SQLite stores signed bytes and signatures so restarts can resume settlement. The backend holds both reserves and acts on finalized source transactions.
 
 The repository also includes a separate contract-based escrow demo and a burn-and-mint mock relay. A live Pump.fun route has not been configured. [Bridge modes, reserves, and operator guide](quantana/BRIDGE.md)
 

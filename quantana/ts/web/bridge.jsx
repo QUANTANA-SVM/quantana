@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDownUp, ArrowRight, Check, Copy, Layers3, ShieldCheck } from 'lucide-react';
 import { Buffer } from 'buffer';
 import { PublicKey } from '@solana/web3.js';
-import { BRIDGE_CAP, BRIDGE_DECIMALS, QTA_RATIO } from '../bridge-instructions.mjs';
+import { BRIDGE_DECIMALS, QTA_RATIO, QUANTANA_TRANSFER_FEE } from '../bridge-instructions.mjs';
 import { addressDepositScope, authorize, bridgeOrderId, bridgeScope } from './proofs.mjs';
 import { bridgeDepositInstructions } from './bridge-deposit.mjs';
 import quantanaLogo from './quantana-logo.webp';
@@ -13,7 +13,11 @@ const assetName = { solana: 'TEST', quantana: 'QUANTANA' };
 const destination = source => source === 'solana' ? 'quantana' : 'solana';
 const minimum = (a, b) => a < b ? a : b;
 const short = value => `${value.slice(0, 6)}…${value.slice(-5)}`;
-const display = atoms => (Number(atoms) / Number(TOKEN)).toLocaleString('en-US', { maximumFractionDigits: 6 });
+function display(atoms) {
+    const whole = (atoms / TOKEN).toLocaleString('en-US');
+    const fraction = (atoms % TOKEN).toString().padStart(BRIDGE_DECIMALS, '0').replace(/0+$/, '');
+    return fraction ? `${whole}.${fraction}` : whole;
+}
 const terminal = ['complete', 'failed', 'review', 'expired'];
 
 function validRecipient(value) {
@@ -90,17 +94,17 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
     const [error, setError] = useState('');
     const [routeError, setRouteError] = useState('');
     const amount = input ? (() => { try { return atoms(input, BRIDGE_DECIMALS); } catch { return 0n; } })() : 0n;
-    const spendable = balance > 5_000n ? (balance - 5_000n) / QTA_RATIO : 0n;
+    const spendable = balance > QUANTANA_TRANSFER_FEE ? (balance - QUANTANA_TRANSFER_FEE) / QTA_RATIO : 0n;
+    const awaitingMint = route?.mode === 'awaiting-mint';
     const addressDeposit = Boolean(route?.depositAddresses);
     const fromSolana = source === 'solana';
     const recipient = addressDeposit && !fromSolana ? recipientInput.trim() : null;
     const recipientReady = !addressDeposit || fromSolana || validRecipient(recipient);
     const bridgeFee = addressDeposit && fromSolana ? BigInt(route.depositFeeAtoms) : 0n;
 
-    const freeCapacity = route ? BRIDGE_CAP - BigInt(route.lockedAtoms) : 0n;
-    const available = route ? fromSolana
-        ? addressDeposit ? freeCapacity : minimum(freeCapacity, BigInt(route.demoBalanceAtoms))
-        : minimum(BigInt(route.vaultAtoms), minimum(BigInt(route.redeemableAtoms), spendable))
+    const available = route && !awaitingMint ? fromSolana
+        ? BigInt(route.forwardAvailableAtoms ?? '0')
+        : minimum(BigInt(route.reverseAvailableAtoms ?? '0'), spendable)
         : 0n;
 
     function save(next) {
@@ -125,7 +129,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
     }, []);
 
     useEffect(() => {
-        if (!transfer || terminal.includes(transfer.stage) || working) return;
+        if (awaitingMint || !transfer || terminal.includes(transfer.stage) || working) return;
         let cancelled = false;
         let timer;
         const poll = async () => {
@@ -152,7 +156,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
         };
         poll();
         return () => { cancelled = true; clearTimeout(timer); };
-    }, [transfer, working]);
+    }, [awaitingMint, transfer, working]);
 
     async function submit(draft) {
         if (!wallet) { openWallet(); return; }
@@ -190,12 +194,24 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
 
     const target = destination(source);
     const address = network => network === 'solana' ? addressDeposit ? recipient : route?.testSolanaWallet : wallet?.address;
-    const canReview = Boolean(app && route && !routeError && recipientReady && amount && (wallet ? amount <= available : amount <= BRIDGE_CAP));
+    const canReview = Boolean(app && route && !routeError && recipientReady && amount && amount <= available);
     function startReview(event) {
         event.preventDefault();
         if (!wallet) { openWallet(); return; }
         if (canReview) { setReview(true); setError(''); }
     }
+
+    if (awaitingMint) return <section className="bridge-page" aria-labelledby="bridge-title">
+        <header className="bridge-heading"><h1 id="bridge-title">Bridge</h1></header>
+        <div className="panel bridge-main">
+            <h2>Solana ↔ Quantana</h2>
+            <p className="muted small">Deposits and withdrawals open once the Solana token is configured.</p>
+            <dl className="review-rows">
+                <div><dt>Maximum route capacity</dt><dd>{display(BigInt(route.capacityAtoms))} QUANTANA</dd></div>
+                <div><dt>Solana token</dt><dd>Awaiting configuration</dd></div>
+            </dl>
+        </div>
+    </section>;
 
     return <section className="bridge-page" aria-labelledby="bridge-title">
         <header className="bridge-heading"><h1 id="bridge-title">Bridge</h1><span>Local test mode</span></header>
@@ -248,8 +264,9 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                     <div><dt>Rate</dt><dd>1 TEST = 1 QUANTANA</dd></div>
                     <div><dt>Test token</dt><dd>Token-2022</dd></div>
                     {route && <div><dt>Test mint</dt><dd><CopyValue value={route.mint} label="test mint"/></dd></div>}
-                    <div><dt>Route capacity</dt><dd>{display(BRIDGE_CAP)} QUANTANA</dd></div>
-                    <div><dt>Available to redeem</dt><dd>{route ? `${display(minimum(BigInt(route.lockedAtoms), BigInt(route.redeemableAtoms)))} QUANTANA` : '—'}</dd></div>
+                    <div><dt>Route capacity</dt><dd>{route?.capacityAtoms ? `${display(BigInt(route.capacityAtoms))} QUANTANA` : '—'}</dd></div>
+                    <div><dt>Available to receive</dt><dd>{route?.forwardAvailableAtoms ? `${display(BigInt(route.forwardAvailableAtoms))} QUANTANA` : '—'}</dd></div>
+                    <div><dt>Available to redeem</dt><dd>{route?.reverseAvailableAtoms ? `${display(BigInt(route.reverseAvailableAtoms))} TEST` : '—'}</dd></div>
                 </dl>
                 <p>The Quantana backend holds both reserves. It waits for the source transaction to finalize before paying out TEST or native QUANTANA.</p>
                 <div className="bridge-auth"><ShieldCheck size={16}/><span>Quantana · Falcon‑512<br/>Solana localnet · Ed25519</span></div>

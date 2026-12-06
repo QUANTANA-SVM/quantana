@@ -9,7 +9,7 @@ import {
     getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID,
 } from '@solana/spl-token';
 import { Wallet, Rpc } from './dist/sdk.js';
-import { BRIDGE_DECIMALS, QTA_RATIO } from './bridge-instructions.mjs';
+import { BRIDGE_CAP, BRIDGE_DECIMALS, QTA_RATIO } from './bridge-instructions.mjs';
 import { connectLaunchpad } from './launchpad-client.mjs';
 import { addressDepositScope, authorize, bridgeOrderId, bridgeScope } from './web/proofs.mjs';
 import { bridgeDepositInstructions } from './web/bridge-deposit.mjs';
@@ -41,16 +41,19 @@ const start = await api('');
 assert.equal(start.mint, config.mint);
 assert.equal(start.quantanaGenesis, config.quantanaGenesis);
 assert.equal(start.solanaFeePayer, config.solanaFeePayer);
+assert.equal(start.capacityAtoms, config.capacityAtoms ?? BRIDGE_CAP.toString());
+const capacity = BigInt(start.capacityAtoms);
+const forwardAvailable = BigInt(start.forwardAvailableAtoms);
 const addressMode = start.depositAddresses === true;
 assert(!addressMode || !resume, 'Run a new address deposit to verify its funding and treasury fee.');
 const forwardEndpoint = addressMode ? '/open-deposit' : '/lock-solana';
 const solanaRecipient = addressMode ? Keypair.generate().publicKey : null;
 
-function order(source, amount = testAmount, recipient = null) {
+function order(source, amount = testAmount, recipient = null, signer = wallet) {
     const nonce = randomBytes(8).readBigUInt64LE().toString();
-    const scope = addressMode && source === 'solana' ? addressDepositScope(start, wallet.address, amount, nonce)
-        : bridgeScope(start, source, wallet.address, amount, nonce, recipient);
-    const input = { ...authorize(wallet, scope), amount, nonce, recipient };
+    const scope = addressMode && source === 'solana' ? addressDepositScope(start, signer.address, amount, nonce)
+        : bridgeScope(start, source, signer.address, amount, nonce, recipient);
+    const input = { ...authorize(signer, scope), amount, nonce, recipient };
     return { input, record: bridgeOrderId(scope) };
 }
 
@@ -81,7 +84,10 @@ const balance = async () => (await native.request('getBalance', [wallet.address,
 const startBalance = await balance() - (resume ? testQta : 0);
 const outbound = order('solana');
 await api(forwardEndpoint, { ...outbound.input, amount: '1250001' }, 403);
-await api(forwardEndpoint, order('solana', '2000001').input, 400);
+await api(forwardEndpoint, order('solana', (capacity + 1n).toString()).input, 400);
+if (forwardAvailable < capacity) {
+    await api(forwardEndpoint, order('solana', capacity.toString()).input, 409);
+}
 
 const chain = new Connection(config.solana, 'confirmed');
 const mint = new PublicKey(start.mint);
@@ -115,6 +121,9 @@ if (!resume) {
     const locks = await Promise.all([api(forwardEndpoint, outbound.input), api(forwardEndpoint, outbound.input)]);
     assert.equal(locks[0].record, outbound.record);
     assert.deepEqual(locks[0], locks[1]);
+    const afterReservation = await api('');
+    assert(BigInt(afterReservation.forwardAvailableAtoms) <= forwardAvailable - testAtoms);
+    await api(forwardEndpoint, order('solana', forwardAvailable.toString(), null, Wallet.generate()).input, 409);
     if (addressMode) {
         const quote = locks[0];
         assert.equal(quote.stage, 'awaiting-deposit');
@@ -192,7 +201,8 @@ const replay = await Promise.all(peerUrls.map(async url => {
     throw new Error(`Falcon transactions failed to replay on ${url}`);
 }));
 console.log(JSON.stringify({
-    amount: '1.25', mint: start.mint, wallet: wallet.address, out, back,
+    amount: '1.25', capacityAtoms: start.capacityAtoms, initialForwardAvailableAtoms: start.forwardAvailableAtoms,
+    mint: start.mint, wallet: wallet.address, out, back,
     ...(addressMode ? { fundingSignature, solanaRecipient: solanaRecipient.toBase58(), feeAtoms: fee.toString(), depositWalletSol: 0 } : {}),
     solanaPayments: { collection: collectionPayment, payout: payoutPayment },
     finality: { outSolana, outQuantana, backQuantana, backSolana }, replay,
