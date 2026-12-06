@@ -13,7 +13,7 @@ import { recentTrades } from './trade-history.mjs';
 import { bridgeService } from './bridge-service.mjs';
 import { networkSnapshot } from './network.mjs';
 import { explorerCommand } from './explorer-rpc.mjs';
-import { isAppPage } from './site-routes.mjs';
+import { EXPLORER_HOST, isAppPage } from './site-routes.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const state = resolve(process.env.QTA_WEB_STATE ?? join(root, 'quantana-state/web'));
@@ -159,6 +159,10 @@ createServer(async (req, res) => {
             throw new RequestError(403, 'Use a configured Quantana address.');
         }
         const { pathname, searchParams } = new URL(req.url, requestOrigin);
+        const { hostname } = new URL(requestOrigin);
+        if (hostname === EXPLORER_HOST && pathname !== '/explorer-rpc') {
+            throw new RequestError(404, 'Page not found.');
+        }
         if (req.method === 'GET' && pathname === '/api/network') {
             const snapshot = await readNetwork().catch(error => {
                 console.error(error.message.slice(0, 300));
@@ -310,7 +314,7 @@ createServer(async (req, res) => {
             });
             return sendJson(res, 200, result);
         }
-        const appPage = isAppPage(new URL(requestOrigin).hostname, pathname);
+        const appPage = isAppPage(hostname, pathname);
         if (req.method === 'GET' && (appPage || pathname === '/BOARD-LICENSE.txt' || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?|png|webp)$/.test(pathname))) {
             const name = appPage ? 'index.html' : pathname.slice(1);
             let bytes;

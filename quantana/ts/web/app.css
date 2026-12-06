@@ -378,7 +378,12 @@ nav > .bracket { display: inline-flex; }
     background: url('./landing-art/network-hero.webp') center top / max(100%, 1220px) 100% no-repeat;
     filter: grayscale(1) sepia(.30) hue-rotate(256deg) saturate(1.43) brightness(.92);
 }
-.network-hero::before { content: ''; z-index: -1; position: absolute; inset: 0; background: linear-gradient(0deg, var(--canvas) 0%, transparent 14%); }
+.network-hero:has(.network-hero-canvas[data-ready])::after { opacity: 0; }
+.network-hero::before {
+    content: ''; z-index: -1; position: absolute; inset: 0;
+    background: linear-gradient(0deg, var(--canvas) 0%, transparent 14%),
+        radial-gradient(ellipse at 50% 49%, #0504055c, transparent 53%);
+}
 .network-hero-copy { position: absolute; top: 37%; max-width: calc(100% - 48px); }
 .network-hero h1 { font-size: clamp(36px, 4vw, 64px); font-weight: 560; line-height: 1.09; letter-spacing: .004em; text-wrap: balance; }
 .network-hero-copy p { margin: 34px auto 0; max-width: 475px; font-size: 18px; line-height: 1.35; color: #fff5ee; text-wrap: balance; }

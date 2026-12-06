@@ -144,10 +144,16 @@ void main() {
     float spread = smoothstep(0.5, 22.0, time) * 0.32;
     vec2 shifted = pixel + drift * pitch * (spread + 0.25 * scroll) + tilt * pitch * 0.14;
     shifted += vec2(noise, grain(gl_FragCoord.yx + 17.0) - 0.5) * pitch * 0.25;
-    vec3 result = softenedLight(shifted + diagonal * offset, pitch, offset * 1.1);
+    vec3 result = softenedLight(shifted + diagonal * offset, pitch, offset * 0.30);
     float maxValue = max(result.r, max(result.g, result.b));
     result += noise * 0.15 * smoothstep(0.035, 0.42, maxValue) * (1.0 - 0.45 * maxValue);
-    result = night + max(result - night, 0.0) * vec3(0.98, 0.87, 0.93);
+    float luminance = dot(max(result - night, 0.0), vec3(0.2126, 0.7152, 0.0722));
+    vec3 mauve = vec3(0.57, 0.41, 0.56);
+    vec3 rose = vec3(0.87, 0.66, 0.80);
+    vec3 pearl = vec3(1.0, 0.95, 0.89);
+    vec3 tint = mix(mauve, rose, smoothstep(0.07, 0.48, luminance));
+    tint = mix(tint, pearl, smoothstep(0.49, 0.84, luminance));
+    result = night + luminance * tint * 0.87;
     float edges = smoothstep(0.0, 0.07, uv.x) * (1.0 - smoothstep(0.93, 1.0, uv.x));
     color = vec4(mix(night, clamp(result, 0.0, 1.0), edges), 1.0);
 }`;
