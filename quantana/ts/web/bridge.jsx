@@ -206,10 +206,10 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                             <div><dt>You send</dt><dd>{display(amount + bridgeFee)} {assetName[source]} · {networkName[source]}</dd></div>
                             <div><dt>You receive</dt><dd>{display(amount)} {assetName[target]} · {networkName[target]}</dd></div>
                             <div><dt>Recipient</dt><dd>{address(target)}</dd></div>
-                            {(!fromSolana || !addressDeposit) && <div><dt>Source fee payer</dt><dd>{address(source)}</dd></div>}
+                            {(!fromSolana || !addressDeposit || route.solanaFeePayer) && <div><dt>{fromSolana && addressDeposit ? 'Deposit collection fee payer' : 'Source fee payer'}</dt><dd>{fromSolana ? route.solanaFeePayer ?? address(source) : address(source)}</dd></div>}
                             <div><dt>Bridge fee</dt><dd>{display(bridgeFee)} {assetName[source]}</dd></div>
                         </dl>
-                        <p className="muted small">{fromSolana ? addressDeposit ? 'Falcon‑512 authorizes a deposit address for this transfer. Send TEST from your Solana wallet.' : 'The demo wallet pays the Solana network fee. Falcon‑512 authorizes the QUANTANA payout.' : 'Your Falcon wallet signs the native QUANTANA deposit and pays the Quantana network fee.'}</p>
+                        <p className="muted small">{fromSolana ? addressDeposit ? 'Falcon‑512 authorizes a deposit address for this transfer. Send TEST from your Solana wallet.' : 'Falcon‑512 authorizes the QUANTANA payout after the Solana deposit finalizes.' : 'Your Falcon wallet signs the native QUANTANA deposit and pays the Quantana network fee.'}</p>
                         <div className="bridge-review-actions"><button className="secondary" type="button" onClick={() => setReview(false)}>Edit</button><button type="button" className="primary" disabled={!canReview || working} onClick={() => submit({
                             wallet: wallet.address, source, amount: amount.toString(), addressDeposit: addressDeposit && fromSolana, recipient,
                             nonce: crypto.getRandomValues(new BigUint64Array(1))[0].toString(),

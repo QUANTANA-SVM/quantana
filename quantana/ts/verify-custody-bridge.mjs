@@ -40,6 +40,7 @@ async function api(path, body, expected = 200) {
 const start = await api('');
 assert.equal(start.mint, config.mint);
 assert.equal(start.quantanaGenesis, config.quantanaGenesis);
+assert.equal(start.solanaFeePayer, config.solanaFeePayer);
 const addressMode = start.depositAddresses === true;
 assert(!addressMode || !resume, 'Run a new address deposit to verify its funding and treasury fee.');
 const forwardEndpoint = addressMode ? '/open-deposit' : '/lock-solana';
@@ -86,6 +87,21 @@ const chain = new Connection(config.solana, 'confirmed');
 const mint = new PublicKey(start.mint);
 const program = TOKEN_2022_PROGRAM_ID;
 const ata = owner => getAssociatedTokenAddressSync(mint, owner, false, program);
+const vault = await getAccount(chain, new PublicKey(start.solanaVault), 'finalized', program);
+const operator = vault.owner.toBase58();
+const solanaFeePayer = start.solanaFeePayer;
+
+async function checkSolanaPayment(signature, authority, fallbackPayer) {
+    const tx = await chain.getTransaction(signature, finalized);
+    assert(tx && !tx.meta.err, `Missing finalized Solana payment ${signature}`);
+    const { accountKeys, header } = tx.transaction.message;
+    assert.equal(accountKeys[0].toBase58(), solanaFeePayer ?? fallbackPayer);
+    assert(accountKeys.slice(0, header.numRequiredSignatures).some(account => account.toBase58() === authority));
+    const debitedLamports = tx.meta.preBalances[0] - tx.meta.postBalances[0];
+    assert(debitedLamports >= tx.meta.fee);
+    return { payer: accountKeys[0].toBase58(), debitedLamports, feeLamports: tx.meta.fee };
+}
+
 const tokenBalance = async address => {
     if (!await chain.getAccountInfo(address, 'finalized')) return 0n;
     return (await getAccount(chain, address, 'finalized', program)).amount;
@@ -127,14 +143,12 @@ if (!resume) {
 const out = await settle(resume ?? outbound.record);
 const outSolana = await proven(spl, out.sourceSignature, false);
 const outQuantana = await proven(native, out.destinationSignature, true);
+const collectionPayment = resume ? null : await checkSolanaPayment(out.sourceSignature,
+    addressMode ? out.depositWallet : start.testSolanaWallet, addressMode ? operator : start.testSolanaWallet);
 if (addressMode) {
     assert.notEqual(fundingSignature, out.sourceSignature);
     assert.equal(await chain.getBalance(new PublicKey(out.depositWallet), 'finalized'), 0);
     assert.equal(await tokenBalance(new PublicKey(out.depositAccount)), 0n);
-    const sweep = await chain.getTransaction(out.sourceSignature, finalized);
-    const operator = JSON.parse(await readFile(join(state, 'solana-operator-keypair.json'), 'utf8'));
-    assert.equal(sweep.transaction.message.accountKeys[0].toBase58(), Keypair.fromSecretKey(Uint8Array.from(operator)).publicKey.toBase58());
-    assert.equal(sweep.transaction.message.accountKeys[1].toBase58(), out.depositWallet);
     if (treasury) assert.equal(await tokenBalance(treasury), treasuryStart + fee);
 }
 assert.equal(await balance(), startBalance + testQta);
@@ -153,6 +167,7 @@ assert.equal(reverse.sourceSignature, deposit.signature);
 const back = await settle(inbound.record);
 const backSolana = await proven(spl, back.destinationSignature, false);
 const backQuantana = await proven(native, back.sourceSignature, true);
+const payoutPayment = await checkSolanaPayment(back.destinationSignature, operator, operator);
 if (solanaRecipient) assert.equal(await tokenBalance(ata(solanaRecipient)), testAtoms);
 assert.equal(await balance(), startBalance - backQuantana.fee);
 assert.deepEqual(await api('/lock-quantana', reverseInput), back);
@@ -179,5 +194,6 @@ const replay = await Promise.all(peerUrls.map(async url => {
 console.log(JSON.stringify({
     amount: '1.25', mint: start.mint, wallet: wallet.address, out, back,
     ...(addressMode ? { fundingSignature, solanaRecipient: solanaRecipient.toBase58(), feeAtoms: fee.toString(), depositWalletSol: 0 } : {}),
+    solanaPayments: { collection: collectionPayment, payout: payoutPayment },
     finality: { outSolana, outQuantana, backQuantana, backSolana }, replay,
 }, null, 2));

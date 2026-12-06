@@ -147,9 +147,13 @@ async function connect(state, genesis) {
         || quantanaGenesis !== config.quantanaGenesis || solanaGenesis === quantanaGenesis) throw new Error('Unexpected bridge genesis');
 
     const classic = async name => Keypair.fromSecretKey(Uint8Array.from(await read(`${name}-keypair.json`)));
-    const [operator, demo, falcon] = await Promise.all([
+    const [operator, demo, falcon, solanaFeePayer] = await Promise.all([
         classic('solana-operator'), classic('solana-user'), read('qta-operator.json').then(value => Wallet.import(value)),
+        config.solanaFeePayer == null ? null : classic('solana-fee-payer'),
     ]);
+    if (solanaFeePayer && solanaFeePayer.publicKey.toBase58() !== config.solanaFeePayer) {
+        throw new Error('Configured Solana fee payer does not match the signer');
+    }
     const mint = key(config.mint);
     const vault = ata(mint, operator.publicKey);
     const holding = ata(mint, demo.publicKey);
@@ -166,31 +170,33 @@ async function connect(state, genesis) {
         db.close();
         throw error;
     });
-    return { route, spl, native, chain, vault, holding, mint, operator, demo, falcon, db, deposits };
+    return { route, spl, native, chain, vault, holding, mint, operator, demo, falcon, db, deposits, solanaFeePayer };
 }
 
 async function classicWire(rpc, payer, instructions, extraSigners = []) {
     const lifetime = await rpc.lifetime();
     const tx = new Transaction({ feePayer: payer.publicKey, recentBlockhash: lifetime.blockhash }).add(...instructions);
-    tx.sign(payer, ...extraSigners);
+    tx.sign(payer, ...extraSigners.filter(authority => !authority.publicKey.equals(payer.publicKey)));
     return { wire: tx.serialize(), signature: getBase58Decoder().decode(tx.signature), height: lifetime.lastValidBlockHeight };
 }
 
 async function classicPayment(bridge, id, inbound, amount, recipient) {
-    const { spl, demo, operator, vault, holding, mint } = bridge;
+    const { spl, demo, operator, vault, holding, mint, solanaFeePayer } = bridge;
     const signer = inbound ? demo : operator;
+    const payer = solanaFeePayer ?? signer;
     const instructions = [];
     const destination = recipient ? ata(mint, recipient) : holding;
     if (recipient) instructions.push(createAssociatedTokenAccountIdempotentInstruction(
-        operator.publicKey, destination, recipient, mint, token,
+        payer.publicKey, destination, recipient, mint, token,
     ));
     const transfer = createTransferCheckedInstruction(inbound ? holding : vault, mint, inbound ? vault : destination,
         signer.publicKey, BigInt(amount), BRIDGE_DECIMALS, [], token);
-    return classicWire(spl, signer, [...instructions, transfer, memo(id)]);
+    return classicWire(spl, payer, [...instructions, transfer, memo(id)], [signer]);
 }
 
 async function sweepDeposit(bridge, deposit, authority) {
-    const { operator, mint, vault, spl } = bridge;
+    const { operator, mint, vault, spl, solanaFeePayer } = bridge;
+    const payer = solanaFeePayer ?? operator;
     const origin = key(deposit.deposit_account);
     const instructions = [
         createTransferCheckedInstruction(origin, mint, vault, authority.publicKey, BigInt(deposit.amount), BRIDGE_DECIMALS, [], token),
@@ -198,12 +204,12 @@ async function sweepDeposit(bridge, deposit, authority) {
     if (deposit.fee_amount > 0) {
         const wallet = key(deposit.fee_wallet);
         const destination = ata(mint, wallet);
-        instructions.push(createAssociatedTokenAccountIdempotentInstruction(operator.publicKey, destination, wallet, mint, token));
+        instructions.push(createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, destination, wallet, mint, token));
         instructions.push(createTransferCheckedInstruction(
             origin, mint, destination, authority.publicKey, BigInt(deposit.fee_amount), BRIDGE_DECIMALS, [], token,
         ));
     }
-    return classicWire(spl, operator, [...instructions, memo(deposit.id)], [authority]);
+    return classicWire(spl, payer, [...instructions, memo(deposit.id)], [authority]);
 }
 
 async function falconPayment(bridge, order) {
@@ -274,12 +280,12 @@ export function bridgeService({ genesis, state, verify, serialize }) {
     }
 
     async function status() {
-        const { route, chain, holding, vault, db, deposits } = await client();
+        const { route, chain, holding, vault, db, deposits, solanaFeePayer } = await client();
         const [demo, escrow] = await Promise.all([
             getAccount(chain, holding, finality, token), getAccount(chain, vault, finality, token),
         ]);
         const { exposure, redeemable } = availability(db);
-        return { ...route, ...(deposits ? {
+        return { ...route, ...(solanaFeePayer ? { solanaFeePayer: solanaFeePayer.publicKey.toBase58() } : {}), ...(deposits ? {
             depositAddresses: true, depositFeeAtoms: deposits.feeAtoms, depositFeeWallet: deposits.feeWallet,
         } : {}), lockedAtoms: exposure.toString(), redeemableAtoms: redeemable.toString(),
             vaultAtoms: escrow.amount.toString(), demoBalanceAtoms: demo.amount.toString(), recordRentAtoms: '0' };
