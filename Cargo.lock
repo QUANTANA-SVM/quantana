@@ -314,12 +314,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dadd1abed9cc620c70f5ff2f517317426a57f77c405e9de8bf09a2b29e629ad6"
 
 [[package]]
+name = "agave-scheduler-bindings"
+version = "8.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54d257a00cb332c3e9c1c4a499403c3435d1ae6d9043a0c2fda735746bcebaf0"
+
+[[package]]
 name = "agave-scheduler-handshake"
 version = "7.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "836faecad6d054e92cd3e1cbc69483f9cf73cfec2663a929e0dbe9b80a09e00a"
 dependencies = [
- "agave-scheduler-bindings",
+ "agave-scheduler-bindings 6.0.0",
  "libc",
  "nix",
  "rts-alloc",
@@ -332,7 +338,7 @@ name = "agave-scheduling-utils"
 version = "4.4.2"
 dependencies = [
  "agave-feature-set",
- "agave-scheduler-bindings",
+ "agave-scheduler-bindings 8.0.0",
  "agave-transaction-view",
  "ahash 0.8.12",
  "rts-alloc",
@@ -8025,7 +8031,7 @@ dependencies = [
  "agave-logger",
  "agave-math-utils",
  "agave-reserved-account-keys",
- "agave-scheduler-bindings",
+ "agave-scheduler-bindings 8.0.0",
  "agave-scheduler-handshake",
  "agave-scheduling-utils",
  "agave-snapshots",
