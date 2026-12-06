@@ -8,7 +8,7 @@ import { bridgeDepositInstructions } from './bridge-deposit.mjs';
 
 const TOKEN = 10n ** BigInt(BRIDGE_DECIMALS);
 const networkName = { solana: 'Solana localnet', quantana: 'Quantana Mainnet' };
-const assetName = { solana: 'TEST', quantana: 'QTA' };
+const assetName = { solana: 'TEST', quantana: 'QUANTANA' };
 const destination = source => source === 'solana' ? 'quantana' : 'solana';
 const minimum = (a, b) => a < b ? a : b;
 const short = value => `${value.slice(0, 6)}…${value.slice(-5)}`;
@@ -209,7 +209,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                             {(!fromSolana || !addressDeposit) && <div><dt>Source fee payer</dt><dd>{address(source)}</dd></div>}
                             <div><dt>Bridge fee</dt><dd>{display(bridgeFee)} {assetName[source]}</dd></div>
                         </dl>
-                        <p className="muted small">{fromSolana ? addressDeposit ? 'Falcon‑512 authorizes a deposit address for this transfer. Send TEST from your Solana wallet.' : 'The demo wallet pays the Solana network fee. Falcon‑512 authorizes the QTA payout.' : 'Your Falcon wallet signs the native QTA deposit and pays the Quantana network fee.'}</p>
+                        <p className="muted small">{fromSolana ? addressDeposit ? 'Falcon‑512 authorizes a deposit address for this transfer. Send TEST from your Solana wallet.' : 'The demo wallet pays the Solana network fee. Falcon‑512 authorizes the QUANTANA payout.' : 'Your Falcon wallet signs the native QUANTANA deposit and pays the Quantana network fee.'}</p>
                         <div className="bridge-review-actions"><button className="secondary" type="button" onClick={() => setReview(false)}>Edit</button><button type="button" className="primary" disabled={!canReview || working} onClick={() => submit({
                             wallet: wallet.address, source, amount: amount.toString(), addressDeposit: addressDeposit && fromSolana, recipient,
                             nonce: crypto.getRandomValues(new BigUint64Array(1))[0].toString(),
@@ -232,7 +232,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                             <div className="bridge-available"><span>Available for this route</span><strong>{route && (source === 'solana' || wallet) ? `${display(available)} ${assetName[source]}` : '—'}</strong></div>
                             {input && !amount && <p className="error">Enter a positive amount with up to 6 decimal places.</p>}
                             {amount > available && route && wallet && <p className="error">{source === 'quantana' && amount > spendable
-                                ? 'Keep enough QTA to pay the network fee.'
+                                ? 'Keep enough QUANTANA to pay the network fee.'
                                 : 'Amount exceeds the available balance or route reserve.'}</p>}
                             <button className="primary bridge-cta" disabled={wallet ? !canReview : !route || Boolean(routeError)}>{wallet ? 'Review transfer' : 'Open Falcon wallet'} <ArrowRight size={17}/></button>
                         </form>}
@@ -241,13 +241,13 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
             <aside className="panel bridge-info" aria-label="Bridge route">
                 <h2>Route details</h2>
                 <dl className="review-rows">
-                    <div><dt>Rate</dt><dd>1 TEST = 1 QTA</dd></div>
+                    <div><dt>Rate</dt><dd>1 TEST = 1 QUANTANA</dd></div>
                     <div><dt>Test token</dt><dd>Token-2022</dd></div>
                     {route && <div><dt>Test mint</dt><dd><CopyValue value={route.mint} label="test mint"/></dd></div>}
-                    <div><dt>Route capacity</dt><dd>{display(BRIDGE_CAP)} QTA</dd></div>
-                    <div><dt>Available to redeem</dt><dd>{route ? `${display(minimum(BigInt(route.lockedAtoms), BigInt(route.redeemableAtoms)))} QTA` : '—'}</dd></div>
+                    <div><dt>Route capacity</dt><dd>{display(BRIDGE_CAP)} QUANTANA</dd></div>
+                    <div><dt>Available to redeem</dt><dd>{route ? `${display(minimum(BigInt(route.lockedAtoms), BigInt(route.redeemableAtoms)))} QUANTANA` : '—'}</dd></div>
                 </dl>
-                <p>The Quantana backend holds both reserves. It waits for the source transaction to finalize before paying out TEST or native QTA.</p>
+                <p>The Quantana backend holds both reserves. It waits for the source transaction to finalize before paying out TEST or native QUANTANA.</p>
                 <div className="bridge-auth"><ShieldCheck size={16}/><span>Quantana · Falcon‑512<br/>Solana localnet · Ed25519</span></div>
             </aside>
         </div>

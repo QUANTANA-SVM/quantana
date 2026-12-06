@@ -58,7 +58,7 @@ export function Board({ coins, open, create, ready, controls, onControls }) {
                 <TokenMark market={leader} size="poster"/>
                 <div className="leader-copy">
                     <span className="card-creator" title={leader.creator}>Created by {short(leader.creator)}</span>
-                    <span className="card-raised">{qtaRaised(leader)} QTA raised</span>
+                    <span className="card-raised">{qtaRaised(leader)} QUANTANA raised</span>
                     <h2>{identity(leader).name} <small>({identity(leader).symbol})</small></h2>
                     {identity(leader).description && <p className="card-description">{identity(leader).description}</p>}
                     <CoinProgress coin={leader}/>
@@ -81,7 +81,7 @@ export function Board({ coins, open, create, ready, controls, onControls }) {
                     <div className="coin-card-head"><TokenMark market={coin} size="board-mark"/>
                         <div className="coin-card-copy">
                             <span className="card-creator" title={coin.creator}>Created by {short(coin.creator)}</span>
-                            <span className="card-raised">{qtaRaised(coin)} QTA raised</span>
+                            <span className="card-raised">{qtaRaised(coin)} QUANTANA raised</span>
                             <h3>{identity(coin).name} <small>({identity(coin).symbol})</small></h3>
                             {identity(coin).description && <p className="card-description">{identity(coin).description}</p>}
                         </div>

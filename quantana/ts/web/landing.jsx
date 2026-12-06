@@ -270,7 +270,7 @@ export function NetworkLanding({ follow, links }) {
                 <div className="network-hero-copy">
                     <p className="network-state hero-status mono"><i data-live={snapshot?.healthy ?? false}/>{health}</p>
                     <h1 id="network-title">Post-quantum<br/>signatures.</h1>
-                    <p className="hero-summary">Quantana is a Solana-compatible chain with Falcon‑512 wallets and native QTA.</p>
+                    <p className="hero-summary">Quantana is a Solana-compatible chain with Falcon‑512 wallets and native QUANTANA.</p>
                     <div className="hero-buttons">
                         <a className="primary" href={explorer}>Open Explorer <ArrowUpRight size={16}/></a>
                         <a className="hero-link" href={links.launchpad} onClick={follow}>Launchpad <ArrowRight size={15}/></a>
@@ -301,7 +301,7 @@ export function NetworkLanding({ follow, links }) {
                 <div className="network-heading" data-reveal=""><div><h2 id="protocol-heading">Protocol</h2><p>Signature verification at the validator, with the standard SVM execution model.</p></div></div>
                 <ProtocolFeatures/>
                 <dl className="protocol-data" data-reveal="">
-                    <div><dt>Native asset</dt><dd>QTA · 9 decimals</dd></div>
+                    <div><dt>Native asset</dt><dd>QUANTANA · 9 decimals</dd></div>
                     <div><dt>Runtime version</dt><dd>{snapshot?.version ?? '—'}</dd></div>
                     <div><dt>Finalized transactions</dt><dd>{number(snapshot?.transactionCount)}</dd></div>
                     <div><dt>Genesis hash</dt><dd>{snapshot?.genesis ?? '—'}{snapshot && <button className="icon-btn" type="button" aria-label="Copy genesis hash" onClick={async () => {

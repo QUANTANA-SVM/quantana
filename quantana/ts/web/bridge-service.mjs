@@ -64,7 +64,7 @@ export function nativeDeposit(input, { wallet, amount, id }, vault) {
             || Buffer.from(authorization.instructionData).subarray(0, 4).toString() !== 'QF01') throw new Error();
         return { wire, signature };
     } catch {
-        fail(400, 'The signed transaction must contain this order’s QTA transfer and memo.');
+        fail(400, 'The signed transaction must contain this order’s QUANTANA transfer and memo.');
     }
 }
 

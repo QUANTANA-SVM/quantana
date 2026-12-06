@@ -60,7 +60,7 @@ rewrite('app/providers/stats/solanaClusterStats.tsx', source => source.replace(
 ));
 
 rewrite('app/components/StakingSection.tsx', source => source.replace(
-    'return abbreviatedNumber(lamportsToSol(value));', 'return `${abbreviatedNumber(lamportsToSol(value))} QTA`;',
+    'return abbreviatedNumber(lamportsToSol(value));', 'return `${abbreviatedNumber(lamportsToSol(value))} QUANTANA`;',
 ));
 
 rewrite('app/utils/env.ts', source => source.replace(
@@ -89,11 +89,10 @@ const files = [
     'app/features/idl/ui/IdlCard.tsx',
     'app/features/idl/ui/IdlSection.tsx',
     'app/features/receipt/lib/pdf-shared.ts',
-    'app/features/receipt/ui/BaseReceiptImage.tsx',
     'app/features/transaction-share/ui/BaseTxImage.tsx',
 ];
 for (const file of files) {
-    rewrite(file, source => source.replaceAll('Solana Explorer', 'Quantana Explorer').replaceAll('} SOL</span>', '} QTA</span>'));
+    rewrite(file, source => source.replaceAll('Solana Explorer', 'Quantana Explorer').replaceAll('} SOL</span>', '} QUANTANA</span>'));
 }
 
 // The receipt PDF renders the SVG at a fixed width and height.
@@ -106,7 +105,36 @@ const pdfLogo = `<svg xmlns="http://www.w3.org/2000/svg" width="229" height="28"
 writeFileSync('app/features/receipt/lib/logo-svg.ts', `export const LOGO_SVG = ${JSON.stringify(pdfLogo)};\n`);
 
 rewrite('app/components/account/TokenAccountSection.tsx', source => source
-    .replace("setSymbol('SOL');", "setSymbol('QTA');")
-    .replaceAll('(SOL)', '(QTA)'));
+    .replace("setSymbol('SOL');", "setSymbol('QUANTANA');")
+    .replaceAll('(SOL)', '(QUANTANA)')
+    .replaceAll('◎{', 'QUANTANA {'));
 rewrite('app/features/transaction/ui/AccountExpandedSections.tsx', source => source
-    .replace('Native Wrapped SOL', 'Native Wrapped QTA'));
+    .replace('Native Wrapped SOL', 'Native Wrapped QUANTANA'));
+
+for (const file of [
+    'app/components/inspector/AddressWithContext.tsx',
+    'app/features/account-share/model/get-account-share-data.ts',
+    'app/features/idl/interactive-idl/model/account-autocomplete/const.ts',
+    'app/features/instruction-simulation/ui/SolBalanceChangesCard.tsx',
+    'app/features/receipt/lib/generate-multi-transfer-pdf.ts',
+    'app/features/receipt/lib/generate-receipt-csv.ts',
+    'app/features/receipt/lib/generate-single-transfer-pdf.ts',
+    'app/features/receipt/model/receipt-data.ts',
+    'app/features/receipt/receipt-page.tsx',
+    'app/features/transaction-share/model/get-tx-share-data.ts',
+]) {
+    rewrite(file, source => source.replace(/\bSOL\b/g, 'QUANTANA'));
+}
+
+rewrite('app/features/receipt/ui/BaseReceiptImage.tsx', source => source
+    .replaceAll('Solana Explorer', 'Quantana Explorer')
+    .replace('unit="SOL"', 'unit="QUANTANA"'));
+rewrite('app/features/receipt/ui/BaseReceipt.tsx', source => source
+    .replace('    data: {\n', '    data: {\n        kind,\n')
+    .replace('<TransfersTable transfers=', "<TransfersTable native={kind === 'sol'} transfers=")
+    .replace(/(function (?:TransfersTable|TransferRowItem)\(\{\n)/g, '$1    native,\n')
+    .replace(/(    (?:transfers: TransferRow\[\];|row: TransferRow;)\n)/g, '$1    native: boolean;\n')
+    .replace('<TransferRowItem key=', '<TransferRowItem native={native} key=')
+    .replace("amount.unit === 'SOL'", 'native')
+    .replaceAll(/\bSOL\b/g, 'QUANTANA')
+    .replaceAll('Solana Receipt', 'Quantana Receipt'));

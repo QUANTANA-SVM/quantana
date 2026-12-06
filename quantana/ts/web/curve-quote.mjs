@@ -7,7 +7,7 @@ export function budgetToFinishCurve(sold, fee, migrationQuote) {
 }
 
 export function buyForBudget(sold, budget, fee, migrationQuote) {
-    if (budget <= fee) throw new Error('Enter a budget above the 1 QTA launchpad fee.');
+    if (budget <= fee) throw new Error('Enter a budget above the 1 QUANTANA launchpad fee.');
     const reserve = reserveAt(sold, migrationQuote);
     let low = 0n;
     let high = CAP - sold;

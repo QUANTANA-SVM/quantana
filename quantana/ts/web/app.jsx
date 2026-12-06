@@ -137,14 +137,14 @@ function Curve({ sold, migrationReserve }) {
         draw();
         return () => observer.disconnect();
     }, [sold, endPrice]);
-    return <canvas ref={ref} className="chart" role="img" aria-label={`Bonding curve from ${priceText.format(endPrice / 4)} to ${priceText.format(endPrice)} QTA per token. Raydium migration becomes available at ${format(CAP, TOK)} tokens sold and ${format(migrationReserve)} QTA reserved. ${format(sold, TOK)} sold so far.`}/>;
+    return <canvas ref={ref} className="chart" role="img" aria-label={`Bonding curve from ${priceText.format(endPrice / 4)} to ${priceText.format(endPrice)} QUANTANA per token. Raydium migration becomes available at ${format(CAP, TOK)} tokens sold and ${format(migrationReserve)} QUANTANA reserved. ${format(sold, TOK)} sold so far.`}/>;
 }
 
 function MigrationTrack({ market, sold, percent, migrationReserve }) {
     return <div className="migration-track">
         <div><span>Raydium migration</span><strong>{market.pool ? 'Migrated' : sold === CAP ? 'Ready to migrate' : `${fmt.format(percent)}% filled`}</strong></div>
         <progress aria-label="Raydium migration progress" value={sold.toString()} max={CAP.toString()}/>
-        <p>{format(sold, TOK)} / {format(CAP, TOK)} tokens sold <span aria-hidden="true">·</span> {format(BigInt(market.raisedAtoms))} / {format(migrationReserve)} QTA reserved</p>
+        <p>{format(sold, TOK)} / {format(CAP, TOK)} tokens sold <span aria-hidden="true">·</span> {format(BigInt(market.raisedAtoms))} / {format(migrationReserve)} QUANTANA reserved</p>
     </div>;
 }
 
@@ -204,7 +204,7 @@ function Prices({ trades }) {
         draw();
         return () => observer.disconnect();
     }, [trades]);
-    return <canvas ref={ref} className="chart" role="img" aria-label={`Execution prices for ${trades.length} trades. Latest price ${priceText.format(tradePrice(trades[0]))} QTA per token.`}/>;
+    return <canvas ref={ref} className="chart" role="img" aria-label={`Execution prices for ${trades.length} trades. Latest price ${priceText.format(tradePrice(trades[0]))} QUANTANA per token.`}/>;
 }
 
 function RecentTrades({ history, symbol }) {
@@ -212,7 +212,7 @@ function RecentTrades({ history, symbol }) {
     return <section className="panel recent-trades" aria-labelledby="trades-title">
         <h2 id="trades-title">Recent trades</h2>
         {rows?.length ? <div className="trade-scroll"><table>
-            <thead><tr><th>Trader</th><th>Side</th><th>{symbol}</th><th>QTA</th><th>Venue</th><th>Time</th><th>Tx</th></tr></thead>
+            <thead><tr><th>Trader</th><th>Side</th><th>{symbol}</th><th>QUANTANA</th><th>Venue</th><th>Time</th><th>Tx</th></tr></thead>
             <tbody>{rows.map(trade => <tr key={trade.signature}>
                 <td title={trade.trader}>{short(trade.trader)}</td><td className={trade.side === 'buy' ? 'positive' : 'negative'}>{trade.side === 'buy' ? 'Buy' : 'Sell'}</td>
                 <td title={exact(BigInt(trade.tokenAtoms), TOK)}>{format(BigInt(trade.tokenAtoms), TOK)}</td>
@@ -268,20 +268,20 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
     }
     if (wallet) return <Modal title="Your wallet" close={() => { if (!busy) close(); }}>
         <section className="account-panel">
-            <div className="account-balance"><span>Native balance</span><strong>{balanceLoading ? 'Loading…' : <>{format(balances.native)} <small>QTA</small></>}</strong></div>
+            <div className="account-balance"><span>Native balance</span><strong>{balanceLoading ? 'Loading…' : <>{format(balances.native)} <small>QUANTANA</small></>}</strong></div>
             <div className="copy-row"><span className="mono">{wallet.address}</span><button className="icon-btn" type="button" aria-label="Copy wallet address" onClick={() => navigator.clipboard.writeText(wallet.address)}><Copy size={17}/></button></div>
             <div className="wallet-actions">
                 {config.faucet && <button className="primary" disabled={busy || Boolean(claimStatus)} onClick={async () => {
                     setBusy(true); setError('');
                     try {
                         const result = await api('/api/faucet', authorize(wallet, faucetScope(config.genesis, wallet.address)));
-                        const message = result.alreadyClaimed ? 'QTA already claimed' : 'QTA received';
+                        const message = result.alreadyClaimed ? 'QUANTANA already claimed' : 'QUANTANA received';
                         setClaimStatus(message);
                         perform(result.signature, message);
                         refresh();
                     }
                     catch (err) { setError(prettyError(err)); } finally { setBusy(false); }
-                }}>{claimStatus ? 'QTA claimed' : `Get ${format(BigInt(config.drip))} QTA`}</button>}
+                }}>{claimStatus ? 'QUANTANA claimed' : `Get ${format(BigInt(config.drip))} QUANTANA`}</button>}
                 <button className="secondary" disabled={busy} onClick={() => downloadVault(wallet.address)}><ArrowDownToLine size={16}/>Download backup</button>
                 <button className="secondary" disabled={busy} onClick={() => { onWallet(null); close(); }}><LockKeyhole size={16}/>Lock wallet</button>
             </div>
@@ -290,7 +290,7 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
             <p className="muted small">{hasRecoveryCode(selected)
                 ? 'Your wallet is encrypted on this browser. Use your recovery code to open it on another device.'
                 : 'Save your encrypted backup and keep its existing password to open your wallet on another device.'}</p>
-            {continueToSend && <button className="secondary" type="button" disabled={busy} onClick={continueToSend}>Continue to send QTA <ArrowRight size={16}/></button>}
+            {continueToSend && <button className="secondary" type="button" disabled={busy} onClick={continueToSend}>Continue to send QUANTANA <ArrowRight size={16}/></button>}
         </section>
     </Modal>;
     const credentialLabel = mode === 'file' ? 'Password or recovery code'
@@ -391,7 +391,7 @@ function LaunchCoinForm({ board, back, submit, busy, ready, pending, warning }) 
                 {coinLinkFields.map(({ key, label, placeholder }) => <label key={key}>{label}<input type="text" inputMode="url" name={key} placeholder={placeholder} maxLength={200} defaultValue={pending?.data.links[key]}/></label>)}
             </div></details>
             {pending ? <p className="muted small">Resume the saved launch for {short(pending.address)}. Your details and image are saved in this browser.</p> :
-                <><div className="launch-cost"><span>Launchpad fee</span><strong>1 QTA</strong></div>
+                <><div className="launch-cost"><span>Launchpad fee</span><strong>1 QUANTANA</strong></div>
                 <p className="muted small">Network fees and account rent also apply.</p></>}
             {(warning || error) && <p className="error" role="alert">{warning || error}</p>}
             <button type="submit" className="primary" disabled={!ready || busy || preparing || Boolean(error)}>{busy ? 'Submitting…' : pending?.signature ? 'Publish coin details' : pending ? 'Resume coin launch' : 'Create coin'} <ArrowRight size={17}/></button>
@@ -473,17 +473,17 @@ function App() {
     const holdingError = wallet && balanceReady && side === 'sell' && quote?.amount > balances.tokens
         ? `Your wallet holds only ${exact(balances.tokens, TOK)} ${label.symbol}.` : '';
     const tradeError = holdingError || quote?.error || (wallet && balanceReady && nativeRequired > 0n && balances.native <= nativeRequired &&
-        `You need more than ${exact(nativeRequired)} QTA to cover this trade and its network fees.`);
-    const display = `${label.symbol} / QTA`;
-    const receiveUnit = side === 'buy' ? label.symbol : market?.pool ? 'wQTA' : 'QTA';
+        `You need more than ${exact(nativeRequired)} QUANTANA to cover this trade and its network fees.`);
+    const display = `${label.symbol} / QUANTANA`;
+    const receiveUnit = side === 'buy' ? label.symbol : market?.pool ? 'wQUANTANA' : 'QUANTANA';
     const sellLimit = market?.pool || balances.tokens <= sold ? balances.tokens : sold;
     const validQuote = quote && !quote.error ? quote : null;
     const entry = storedVault();
-    const walletTitle = !entry ? 'Create wallet' : !wallet ? 'Open wallet' : !snapshot ? 'Wallet' : `${format(balances.native)} QTA`;
-    const amountUnit = side === 'buy' ? 'QTA' : label.symbol;
+    const walletTitle = !entry ? 'Create wallet' : !wallet ? 'Open wallet' : !snapshot ? 'Wallet' : `${format(balances.native)} QUANTANA`;
+    const amountUnit = side === 'buy' ? 'QUANTANA' : label.symbol;
     const curveComplete = Boolean(market && sold === CAP && !market.pool);
     const migrationError = curveComplete && wallet && balanceReady && balances.native <= fee + MIGRATION_RENT_BUDGET
-        ? 'You need more than 1.1 QTA to cover graduation fees, rent, and the network fee.' : '';
+        ? 'You need more than 1.1 QUANTANA to cover graduation fees, rent, and the network fee.' : '';
 
     async function refresh(nextApp = app, nextWallet = wallet, nextMarket = market) {
         if (!nextApp) return;
@@ -626,16 +626,16 @@ function App() {
         const { amount, limit } = quote;
         const user = key(wallet.address);
         const instructions = market.pool ? app.swapIxs(user, key(market.mint), side, amount, limit) : app.tradeIxs(user, key(market.curve), side, amount, limit);
-        const inName = side === 'buy' ? 'QTA' : label.symbol;
+        const inName = side === 'buy' ? 'QUANTANA' : label.symbol;
         const outName = receiveUnit;
         setReview({ title: side === 'buy' ? 'Review purchase' : 'Review sale', instructions,
             rows: [['Market', display], ['You pay', `${exact(quote.pay, quote.inputUnit)} ${inName}`],
                 ['Estimated receive', `${exact(quote.get, quote.outputUnit)} ${outName}`],
-                [side === 'buy' && !market.pool ? 'Maximum price' : 'Minimum received', `${exact(quote.limit, side === 'buy' && !market.pool ? QTA : quote.outputUnit)} ${side === 'buy' && !market.pool ? 'QTA' : outName}`],
+                [side === 'buy' && !market.pool ? 'Maximum price' : 'Minimum received', `${exact(quote.limit, side === 'buy' && !market.pool ? QTA : quote.outputUnit)} ${side === 'buy' && !market.pool ? 'QUANTANA' : outName}`],
                 ...(market.pool ? [['Pool fee', `${exact(quote.fee, quote.inputUnit)} ${inName}`]]
-                    : [['Launchpad fee', '1 QTA'],
+                    : [['Launchpad fee', '1 QUANTANA'],
                     [side === 'buy' ? 'Maximum total before network fees' : 'Estimated after launchpad fee',
-                        `${side === 'buy' ? exact(quote.limit + fee) : signedAmount(quote.get - fee)} QTA`]])] });
+                        `${side === 'buy' ? exact(quote.limit + fee) : signedAmount(quote.get - fee)} QUANTANA`]])] });
     }
 
     async function submitReview() {
@@ -719,10 +719,10 @@ function App() {
             catch { throw new Error('Enter a valid Quantana recipient address.'); }
             if (recipient.toBase58() === wallet.address || recipient.equals(PublicKey.default)) throw new Error('Enter a different recipient address.');
             if (!snapshot) throw new Error('Wait for your wallet balance to load.');
-            if (amount >= balances.native) throw new Error('Leave enough QTA to pay the network fee.');
+            if (amount >= balances.native) throw new Error('Leave enough QUANTANA to pay the network fee.');
             setWarning('');
             setModal(null);
-            setReview({ title: 'Review transfer', transfer: true, draft: sendDraft, rows: [['Recipient', recipient.toBase58()], ['Amount', `${exact(amount)} QTA`]],
+            setReview({ title: 'Review transfer', transfer: true, draft: sendDraft, rows: [['Recipient', recipient.toBase58()], ['Amount', `${exact(amount)} QUANTANA`]],
                 instructions: [SystemProgram.transfer({ fromPubkey: key(wallet.address), toPubkey: recipient, lamports: amount })] });
         } catch (err) { setWarning(prettyError(err)); }
     }
@@ -737,7 +737,7 @@ function App() {
                 <a href={links.explorer}>Explorer</a>
                 <a aria-current={!route.home && !route.bridge ? 'page' : undefined} href={links.launchpad} onClick={follow}>Launchpad</a>
                 <a aria-current={route.bridge ? 'page' : undefined} href={links.bridge} onClick={follow}>Bridge</a>
-                <button type="button" onClick={() => { if (requireWallet('send')) { setWarning(''); setModal('send'); } }}>Send QTA</button>
+                <button type="button" aria-label="Send QUANTANA" onClick={() => { if (requireWallet('send')) { setWarning(''); setModal('send'); } }}>Send</button>
             </nav>
             <div className="top-actions"><button type="button" className="wallet-button" disabled={!config} onClick={() => { setWalletNext(null); setModal('wallet'); }}><WalletIcon size={15}/>{walletTitle}</button></div>
         </div></header>
@@ -766,7 +766,7 @@ function App() {
                     <div className="chart-caption"><div className="chart-options" aria-label="Chart view">
                         <button type="button" aria-pressed={chartMode === 'price'} onClick={() => setChartMode('price')}>Trade price</button>
                         <button type="button" aria-pressed={chartMode === 'curve'} onClick={() => setChartMode('curve')}>Bonding curve</button>
-                    </div><span className="mono">QTA / token</span></div>
+                    </div><span className="mono">QUANTANA / token</span></div>
                     {chartMode === 'curve' ? <Curve sold={sold} migrationReserve={migrationReserve}/> : historyData?.rows?.length ? <Prices trades={historyData.rows}/> :
                         <div className="chart chart-empty"><Activity size={21}/><p>{historyData?.error ? 'Trade prices are temporarily unavailable.' : historyData?.rows ? 'The first trade will set the price here.' : 'Loading trade prices…'}</p></div>}
                     <MigrationTrack market={market} sold={sold} percent={percent} migrationReserve={migrationReserve}/>
@@ -779,7 +779,7 @@ function App() {
                             <div className="order-tabs" aria-label="Trade direction"><button type="button" aria-pressed={side === 'buy'} onClick={() => { setSide('buy'); setInput(''); }}>Buy</button><button type="button" aria-pressed={side === 'sell'} onClick={() => { setSide('sell'); setInput(''); }}>Sell</button></div>
                             <div className="trade-balance"><span>{market.pool ? 'Raydium pool' : 'Bonding curve'}</span>
                                 {wallet && <span>{balanceReady ? `Available: ${format(side === 'buy' ? balances.native : balances.tokens, side === 'buy' ? QTA : TOK)} ${amountUnit}` : 'Checking balance…'}</span>}</div>
-                            <label className="amount-box"><span>{side === 'buy' ? market.pool ? 'You pay' : 'Max spend (includes 1 QTA fee)' : 'You sell'}</span>
+                            <label className="amount-box"><span>{side === 'buy' ? market.pool ? 'You pay' : 'Max spend (includes 1 QUANTANA fee)' : 'You sell'}</span>
                                 <strong><input aria-label="Trade amount" placeholder="0.00" value={input} inputMode="decimal" onChange={event => setInput(event.target.value)} disabled={busy}/><span>{amountUnit}</span></strong></label>
                             <div className="amount-presets" aria-label="Quick amounts">
                                 {side === 'sell' && balanceReady && sellLimit > 0n
@@ -792,9 +792,9 @@ function App() {
                             </div>
                             <div className="quote-lines">
                                 <div><span>Estimated receive</span><b>{validQuote ? `${exact(validQuote.get, validQuote.outputUnit)} ${receiveUnit}` : '—'}</b></div>
-                                <div><span>{market.pool ? 'Raydium fee' : 'Launchpad fee'}</span><b>{market.pool ? pool ? `${fmt.format(Number(pool.tradeFeeRate) / 10_000)}%` : '—' : '1 QTA'}</b></div>
+                                <div><span>{market.pool ? 'Raydium fee' : 'Launchpad fee'}</span><b>{market.pool ? pool ? `${fmt.format(Number(pool.tradeFeeRate) / 10_000)}%` : '—' : '1 QUANTANA'}</b></div>
                                 {!market.pool && <div><span>{side === 'buy' ? 'Estimated total' : 'Estimated after fee'}</span><b className={side === 'sell' && validQuote?.get < fee ? 'negative' : undefined}>{validQuote
-                                    ? `${side === 'buy' ? exact(validQuote.pay + fee) : signedAmount(validQuote.get - fee)} QTA` : '—'}</b></div>}
+                                    ? `${side === 'buy' ? exact(validQuote.pay + fee) : signedAmount(validQuote.get - fee)} QUANTANA` : '—'}</b></div>}
                             </div>
                             {tradeError && <div className="error small" role="status">{tradeError}</div>}
                             {validQuote && !tradeError && <p className="muted small">Network fee and any account rent are separate.</p>}
@@ -802,14 +802,14 @@ function App() {
                         {migrationError && <div className="error small" role="status">{migrationError}</div>}
                         {curveComplete ? <button className="primary order-submit" type="button" disabled={busy || Boolean(wallet && (!balanceReady || migrationError))} onClick={() => {
                             if (pendingReview) { showPending(); return; }
-                            if (requireWallet()) setReview({ title: 'Graduate to Raydium', rows: [['Market', display], ['Starting liquidity', `500 tokens + ${format(migrationReserve)} QTA`],
-                                ['Launchpad fee', '1 QTA'], ['Account rent budget', `${exact(MIGRATION_RENT_BUDGET)} QTA`]], instructions: app.migrateIxs(key(wallet.address), key(market.curve)) });
+                            if (requireWallet()) setReview({ title: 'Graduate to Raydium', rows: [['Market', display], ['Starting liquidity', `500 tokens + ${format(migrationReserve)} QUANTANA`],
+                                ['Launchpad fee', '1 QUANTANA'], ['Account rent budget', `${exact(MIGRATION_RENT_BUDGET)} QUANTANA`]], instructions: app.migrateIxs(key(wallet.address), key(market.curve)) });
                         }}>Migrate to Raydium <ArrowUpRight size={17}/></button> : <button className={`primary order-submit ${side === 'sell' ? 'sell' : ''}`} type={wallet ? 'submit' : 'button'} disabled={busy || Boolean(wallet && (!quote || tradeError || !balanceReady))} onClick={wallet ? undefined : () => requireWallet()}>{wallet ? 'Review trade' : walletTitle}<ArrowRight size={17}/></button>}
                     </form>
                     {wallet && balances.wrapped > 0n ? <button className="text-button unwrap" onClick={() => {
                         if (pendingReview) { showPending(); return; }
-                        setReview({ title: 'Unwrap to native QTA', rows: [['Amount', `${exact(balances.wrapped)} wQTA`]], instructions: [app.unwrapIx(key(wallet.address))] });
-                    }}>Unwrap {format(balances.wrapped)} wQTA <ArrowUpRight size={14}/></button> : <div className="signer-note"><ShieldCheck size={15}/> Falcon‑512 · signed in the browser</div>}
+                        setReview({ title: 'Unwrap to native QUANTANA', rows: [['Amount', `${exact(balances.wrapped)} wQUANTANA`]], instructions: [app.unwrapIx(key(wallet.address))] });
+                    }}>Unwrap {format(balances.wrapped)} wQUANTANA <ArrowUpRight size={14}/></button> : <div className="signer-note"><ShieldCheck size={15}/> Falcon‑512 · signed in the browser</div>}
                 </section>
                 <section className="panel coin-info" aria-label="Coin information">
                     <div className="coin-info-banner"><TokenMark market={market} size="info-mark"/><div><h2>{label.name}</h2><p className="mono">{label.symbol}</p><p className="card-creator" title={market.creator}>Created by {short(market.creator)}</p></div></div>
@@ -818,7 +818,7 @@ function App() {
                         <a key={key} href={label.links[key]} target="_blank" rel="noopener noreferrer">{title} <ArrowUpRight size={12}/></a>)}</div>}
                     <div className="detail-progress"><span>Bonding curve progress</span><strong>{fmt.format(percent)}%</strong></div>
                     <progress className="progress-track" aria-label="Bonding curve progress" value={percent} max={100}/>
-                    <dl className="review-rows market-metrics"><div><dt>Sold on curve</dt><dd>{format(sold, TOK)} / {format(CAP, TOK)}</dd></div><div><dt>Raised</dt><dd>{format(BigInt(market.raisedAtoms))} QTA</dd></div><div><dt>{market.pool ? 'Pool reserve' : 'Until Raydium'}</dt><dd>{market.pool ? pool ? `${format(pool.quote)} QTA` : '—' : `${format(migrationReserve - BigInt(market.raisedAtoms))} QTA`}</dd></div></dl>
+                    <dl className="review-rows market-metrics"><div><dt>Sold on curve</dt><dd>{format(sold, TOK)} / {format(CAP, TOK)}</dd></div><div><dt>Raised</dt><dd>{format(BigInt(market.raisedAtoms))} QUANTANA</dd></div><div><dt>{market.pool ? 'Pool reserve' : 'Until Raydium'}</dt><dd>{market.pool ? pool ? `${format(pool.quote)} QUANTANA` : '—' : `${format(migrationReserve - BigInt(market.raisedAtoms))} QUANTANA`}</dd></div></dl>
                 </section>
                 <RecentTrades history={historyData} symbol={label.symbol}/>
             </div> : <section className="panel empty"><Activity size={25}/><h1>{ready ? 'Coin not found' : 'Loading coin'}</h1><p>{ready ? 'Choose a coin from the board.' : 'Reading live market data.'}</p></section>}
@@ -832,11 +832,11 @@ function App() {
                 if (next && !created && walletNext === 'send') { setModal('send'); setWalletNext(null); }
             }} close={() => { setModal(null); setWalletNext(null); }} perform={done} refresh={refreshWalletData}
             continueToSend={walletNext === 'send' ? () => { setWalletNext(null); setModal('send'); } : null}/>}
-        {modal === 'send' && <Modal title="Send QTA" close={() => { setModal(null); setWarning(''); }}>
+        {modal === 'send' && <Modal title="Send QUANTANA" close={() => { setModal(null); setWarning(''); }}>
             <form className="modal-form" onSubmit={transfer}>
                 <label>Recipient address<input name="recipient" value={sendDraft.recipient} onChange={event => setSendDraft({ ...sendDraft, recipient: event.target.value })} required autoComplete="off" placeholder="Quantana address"/></label>
-                <label>Amount QTA<input name="amount" value={sendDraft.amount} onChange={event => setSendDraft({ ...sendDraft, amount: event.target.value })} inputMode="decimal" required placeholder="0.00"/></label>
-                <p className="muted small">Available: {snapshot ? `${exact(balances.native)} QTA` : 'checking balance…'}</p>
+                <label>Amount QUANTANA<input name="amount" value={sendDraft.amount} onChange={event => setSendDraft({ ...sendDraft, amount: event.target.value })} inputMode="decimal" required placeholder="0.00"/></label>
+                <p className="muted small">Available: {snapshot ? `${exact(balances.native)} QUANTANA` : 'checking balance…'}</p>
                 {warning && <p className="error" role="alert">{warning}</p>}
                 <button className="primary" type="submit" disabled={!snapshot}>Review transfer <ArrowRight size={17}/></button>
             </form>

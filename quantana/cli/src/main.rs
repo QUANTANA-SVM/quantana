@@ -41,7 +41,7 @@ fn app() -> App<'static, 'static> {
         )
         .subcommand(
             SubCommand::with_name("airdrop")
-                .about("Request test QTA from the local faucet")
+                .about("Request test QUANTANA from the local faucet")
                 .arg(Arg::with_name("address").required(true))
                 .arg(Arg::with_name("atoms").required(true)),
         )
@@ -52,7 +52,7 @@ fn app() -> App<'static, 'static> {
         )
         .subcommand(
             SubCommand::with_name("transfer")
-                .about("Send QTA using Falcon-512")
+                .about("Send QUANTANA using Falcon-512")
                 .arg(Arg::with_name("file").required(true))
                 .arg(Arg::with_name("recipient").required(true))
                 .arg(Arg::with_name("atoms").required(true)),

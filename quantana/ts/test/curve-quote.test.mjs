@@ -22,7 +22,7 @@ test('remaining budget buys exactly the remaining inventory', () => {
     assert.equal(quote.limit + QTA, budget);
 });
 
-test('new curve quotes respect the recorded 100,000 QTA target', () => {
+test('new curve quotes respect the recorded 100,000 QUANTANA target', () => {
     assert.equal(reserveAt(CAP), 10n * QTA);
     assert.equal(reserveAt(CAP, MIGRATION_QUOTE), 100_000n * QTA);
     const budget = budgetToFinishCurve(0n, QTA, MIGRATION_QUOTE);
