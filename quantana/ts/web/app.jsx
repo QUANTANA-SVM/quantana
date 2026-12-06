@@ -13,7 +13,7 @@ import { DESCRIPTION_LIMIT } from './coin-media.mjs';
 import { coinLinkFields, coinLinks } from './coin-links.mjs';
 import { prepareCoinImage } from './image-upload.mjs';
 import { budgetToFinishCurve, buyForBudget } from './curve-quote.mjs';
-import { downloadRecoveryCode, downloadVault, hasRecoveryCode, makeVault, newRecoveryCode, restoreVault, storedVault, unlockVault } from './vault.mjs';
+import { downloadRecoveryCode, downloadVault, hasRecoveryCode, localVaults, makeVault, newRecoveryCode, openLocalVault, restoreVault, storedVault } from './vault.mjs';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/geist-mono/wght.css';
 import './app.css';
@@ -225,6 +225,8 @@ function RecentTrades({ history, symbol }) {
 
 function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, close, perform, refresh, continueToSend }) {
     const [mode, setMode] = useState(storedVault() ? 'unlock' : 'create');
+    const [replaceAddress, setReplaceAddress] = useState(null);
+    const [selectedAddress, setSelectedAddress] = useState(null);
     const [code, setCode] = useState('');
     const [face, setFace] = useState(4);
     const [saved, setSaved] = useState(false);
@@ -232,7 +234,9 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [claimStatus, setClaimStatus] = useState('');
-    const stored = storedVault();
+    const records = localVaults();
+    const stored = records[0];
+    const selected = records.find(record => record.address === (wallet?.address ?? selectedAddress)) ?? stored;
     const defaultMode = stored ? 'unlock' : 'create';
     const RecoveryDie = diceFaces[face];
     function rollCode() {
@@ -240,17 +244,19 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
         setCode(newRecoveryCode());
     }
     const changeMode = next => {
-        setMode(next); setCode(''); setSaved(false); setCopied(false); setError('');
+        setMode(next); setReplaceAddress(null); setCode(''); setSaved(false); setCopied(false); setError('');
     };
     async function submit(event) {
         event.preventDefault();
+        if (busy) return;
         const values = new FormData(event.currentTarget);
         const credential = String(values.get('credential') ?? '');
         setBusy(true); setError('');
         try {
             if (mode === 'create' && (!code || !saved)) return;
-            const next = mode === 'create' || mode === 'recover' ? await makeVault(code || credential)
-                : mode === 'file' ? await restoreVault(values.get('backup'), credential) : await unlockVault(stored, credential);
+            const next = mode === 'create' || mode === 'recover' ? await makeVault(code || credential, replaceAddress)
+                : mode === 'file' ? await restoreVault(values.get('backup'), credential)
+                    : await openLocalVault(selected, credential, stored?.address);
             setCode('');
             onWallet(next, mode === 'create');
         } catch (err) {
@@ -275,22 +281,29 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
                     }
                     catch (err) { setError(prettyError(err)); } finally { setBusy(false); }
                 }}>{claimStatus ? 'QTA claimed' : `Get ${format(BigInt(config.drip))} QTA`}</button>}
-                <button className="secondary" disabled={busy} onClick={downloadVault}><ArrowDownToLine size={16}/>Download backup</button>
+                <button className="secondary" disabled={busy} onClick={() => downloadVault(wallet.address)}><ArrowDownToLine size={16}/>Download backup</button>
                 <button className="secondary" disabled={busy} onClick={() => { onWallet(null); close(); }}><LockKeyhole size={16}/>Lock wallet</button>
             </div>
             {error && <p className="error" role="alert">{error}</p>}
             {claimStatus && <p className="positive small" role="status">{claimStatus}</p>}
-            <p className="muted small">{hasRecoveryCode(stored)
+            <p className="muted small">{hasRecoveryCode(selected)
                 ? 'Your wallet is encrypted on this browser. Use your recovery code to open it on another device.'
                 : 'Save your encrypted backup and keep its existing password to open your wallet on another device.'}</p>
             {continueToSend && <button className="secondary" type="button" disabled={busy} onClick={continueToSend}>Continue to send QTA <ArrowRight size={16}/></button>}
         </section>
     </Modal>;
     const credentialLabel = mode === 'file' ? 'Password or recovery code'
-        : mode === 'recover' || hasRecoveryCode(stored) ? 'Recovery code' : 'Password';
+        : mode === 'recover' || hasRecoveryCode(selected) ? 'Recovery code' : 'Password';
     return <Modal title={mode === 'create' ? 'Create wallet' : mode === 'unlock' ? 'Unlock wallet' : 'Restore wallet'} close={() => { if (!busy) close(); }}>
         <form className="modal-form" onSubmit={submit}>
-            {mode === 'unlock' && <p className="muted mono">{short(stored?.address)}</p>}
+            {mode === 'unlock' && (records.length > 1 ? <label>Wallet address
+                <select className="mono" value={selected.address} disabled={busy} onChange={event => {
+                    setSelectedAddress(event.target.value); setError('');
+                }}>{records.map(record => <option key={record.address} value={record.address}>
+                    {short(record.address)}
+                </option>)}</select>
+            </label> : <p className="muted mono">{short(selected?.address)}</p>)}
+            {mode === 'create' && replaceAddress && <p className="muted small">This browser keeps your original wallet. Its funds stay at the original address.</p>}
             {mode === 'create' ? code ? <>
                 <p className="muted">Save this recovery code. Anyone who has it can access your wallet.</p>
                 <div className="wallet-code"><RecoveryDie className="wallet-die" size={23} aria-hidden="true"/>
@@ -305,7 +318,7 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
                 <label className="wallet-saved"><input type="checkbox" checked={saved} disabled={busy} onChange={event => setSaved(event.target.checked)}/>I saved my recovery code</label>
             </> : <p className="muted">Generate a recovery code for your Falcon‑512 wallet. Save it to unlock your wallet on this or another device.</p> : <>
                 {mode === 'file' && <label>Backup file<input name="backup" type="file" accept=".json,application/json" required/></label>}
-                <label>{credentialLabel}<input name="credential" type="password" autoComplete={mode === 'unlock' ? 'current-password' : 'off'}
+                <label>{credentialLabel}<input key={mode === 'unlock' ? selected?.address : mode} name="credential" type="password" autoComplete={mode === 'unlock' ? 'current-password' : 'off'}
                     spellCheck={false} required placeholder={credentialLabel === 'Recovery code' ? 'QTA1-…' : undefined}/></label>
             </>}
             {error && <p className="error" role="alert">{error}</p>}
@@ -313,8 +326,12 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
                 Generate recovery code <Dice5 size={18}/></button>
                 : <button type="submit" className="primary" disabled={busy || (mode === 'create' && !saved)}>
                     {busy ? 'Working…' : mode === 'unlock' ? 'Unlock' : mode === 'create' ? 'Create Falcon wallet' : 'Restore'} <ArrowRight size={17}/></button>}
-            {mode === 'recover' || mode === 'file' ? <button type="button" className="text-button" disabled={busy} onClick={() => changeMode(defaultMode)}>Back</button>
+            {mode === 'recover' || mode === 'file' || (mode === 'create' && replaceAddress)
+                ? <button type="button" className="text-button" disabled={busy} onClick={() => changeMode(defaultMode)}>Back</button>
                 : <div className="wallet-actions">
+                    {mode === 'unlock' && stored && <button type="button" className="secondary" disabled={busy} onClick={() => {
+                        changeMode('create'); setReplaceAddress(stored.address);
+                    }}>Create new wallet</button>}
                     {!stored && <button type="button" className="text-button" disabled={busy} onClick={() => changeMode('recover')}>Restore with recovery code</button>}
                     <button type="button" className="text-button" disabled={busy} onClick={() => changeMode('file')}>Restore from file</button>
                 </div>}

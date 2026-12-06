@@ -2,6 +2,7 @@ import { Wallet } from '../dist/sdk.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 
 const slot = 'quantana:browser-wallet:v1';
+const previousSlot = 'quantana:browser-wallet:previous:v1';
 const tag = 'quantana-falcon-wallet-backup-v1';
 const aad = new TextEncoder().encode(tag);
 const iterations = 600_000;
@@ -38,6 +39,19 @@ export function storedVault() {
     return raw ? JSON.parse(raw) : null;
 }
 
+function previousVaults() {
+    const raw = localStorage.getItem(previousSlot);
+    return raw ? JSON.parse(raw) : {};
+}
+
+export function localVaults() {
+    const current = storedVault();
+    return [
+        ...(current ? [current] : []),
+        ...Object.values(previousVaults()).filter(record => record.address !== current?.address),
+    ];
+}
+
 function checkRecord(record) {
     if (record?.format !== tag || typeof record.address !== 'string' || record.address.length > 44 ||
         typeof record.salt !== 'string' || record.salt.length !== 24 ||
@@ -54,26 +68,29 @@ async function deriveKey(credential, salt) {
         { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
-function saveRecord(record) {
+function saveRecord(record, replaceAddress) {
     const commit = () => {
         const current = storedVault();
         if (current && current.address !== record.address) {
-            throw new Error('To use another wallet, open the app in a separate browser profile.');
+            if (current.address !== replaceAddress) {
+                throw new Error(replaceAddress ? 'The active wallet changed. Reopen the wallet dialog and try again.'
+                    : 'To use another wallet, open the app in a separate browser profile.');
+            }
+            const previous = previousVaults();
+            previous[current.address] = current;
+            // Preserve the encrypted record before changing the active address.
+            localStorage.setItem(previousSlot, JSON.stringify(previous));
         }
         localStorage.setItem(slot, JSON.stringify(record));
     };
     return navigator.locks ? navigator.locks.request(slot, commit) : commit();
 }
 
-export async function makeVault(recoveryCode) {
+export async function makeVault(recoveryCode, replaceAddress) {
     const seed = recoverySeed(recoveryCode);
     let wallet;
     try { wallet = Wallet.fromRecoverySeed(seed); }
     finally { seed.fill(0); }
-    const current = storedVault();
-    if (current && current.address !== wallet.address) {
-        throw new Error('To use another wallet, open the app in a separate browser profile.');
-    }
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const plain = new TextEncoder().encode(JSON.stringify(wallet.export()));
@@ -81,11 +98,17 @@ export async function makeVault(recoveryCode) {
         const key = await deriveKey(recoveryCode.trim(), salt);
         const bytes = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, plain);
         const record = { format: tag, unlock: codeFormat, address: wallet.address, salt: encode(salt), iv: encode(iv), ciphertext: encode(new Uint8Array(bytes)) };
-        await saveRecord(record);
+        await saveRecord(record, replaceAddress);
         return wallet;
     } finally {
         plain.fill(0);
     }
+}
+
+export async function openLocalVault(record, credential, activeAddress) {
+    const wallet = await unlockVault(record, credential);
+    if (wallet.address !== activeAddress) await saveRecord(record, activeAddress);
+    return wallet;
 }
 
 export async function unlockVault(record, credential) {
@@ -130,7 +153,7 @@ export function downloadRecoveryCode(code) {
     download(code + '\n', 'text/plain', 'quantana-recovery-code.txt');
 }
 
-export function downloadVault() {
-    const record = storedVault();
+export function downloadVault(address) {
+    const record = localVaults().find(entry => entry.address === address);
     if (record) download(JSON.stringify(record, null, 2), 'application/json', `quantana-${record.address.slice(0, 8)}.json`);
 }
