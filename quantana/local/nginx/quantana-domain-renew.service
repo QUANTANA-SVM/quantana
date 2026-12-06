@@ -1,0 +1,6 @@
+[Unit]
+Description=Renew the Quantana domain TLS certificate
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/certbot renew --cert-name quantana.technology --quiet --deploy-hook "/usr/sbin/nginx -s reload"
