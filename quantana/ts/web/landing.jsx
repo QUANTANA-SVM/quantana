@@ -310,7 +310,7 @@ export function NetworkLanding({ follow, links }) {
                     }}><Copy size={14}/></button>}{copied && <span role="status">Copied</span>}</dd></div>
                 </dl>
             </section>
-            <footer className="network-footer"><a href={links.home} onClick={follow}>Quantana</a><p className="mono">Quantana Mainnet</p><a href={links.bridge} onClick={follow}>Test bridge <ArrowRight size={14}/></a></footer>
+            <footer className="network-footer"><a href={links.home} onClick={follow}>Quantana</a><p className="mono">Quantana Mainnet</p><a href={links.bridge} onClick={follow}>Bridge <ArrowRight size={14}/></a></footer>
         </div>
     </>;
 }

@@ -1,12 +1,12 @@
 # Quantana
 
-![Quantana wordmark beside a rose-pearl and glass orbital assembly](quantana/media/quantana-banner.webp)
+![Quantana wordmark and orbital emblem above a luminous horizon](quantana/media/quantana-banner.webp)
 
 **An Agave-based SVM network with Falcon-512 authorization for user accounts.**
 
 Quantana verifies post-quantum user signatures in the validator. Existing SVM programs receive the original 32-byte account address and the standard `is_signer` and `is_writable` flags. The fork uses its own genesis and native asset, **QUANTANA**, with nine decimal places.
 
-[Network](https://quantana.technology/) · [Explorer](https://quantana.technology/explorer) · [Launchpad](https://quantana.technology/board) · [Test Bridge](https://quantana.technology/bridge)
+[Network](https://quantana.technology/) · [Explorer](https://quantana.technology/explorer) · [Launchpad](https://quantana.technology/board) · [Bridge](https://quantana.technology/bridge)
 
 > [!IMPORTANT]
 > Quantana is an experimental network. Falcon-512 covers user transaction authorization. Consensus, validator communication, and the Solana side of the test bridge use classical cryptography. Use test assets on the bridge.
@@ -144,9 +144,11 @@ The Launchpad creates a fixed-supply SPL mint with six decimals. A new curve sel
 
 The browser provides creator-signed metadata and image uploads, a coin board, execution history, slippage limits, migration and swaps. Curve operations charge 1 QUANTANA per successful launch, buy, sell, or migration. The local Raydium swap configuration charges 0.30%. [Launchpad runbook](quantana/LAUNCHPAD.md) · [Web app setup](quantana/WEB.md)
 
-### Solana ↔ Quantana test bridge
+### Solana ↔ Quantana Bridge
 
-The hosted Bridge displays a planned capacity of **1,000,000,000 QUANTANA** and awaits the Solana mint. The local custody demo pairs a Solana **localnet** Token-2022 mint, shown as TEST, with native QUANTANA at 1:1. The local default capacity is 2 QUANTANA. Each route also checks the funded reserves and pending payouts before accepting a transfer. QUANTANA payouts transfer funds from a funded Falcon reserve. Reverse payouts release tokens held on Solana.
+The hosted Bridge displays a planned capacity of **1,000,000,000 QUANTANA**. The planned Pump.fun token on Solana and the native coin on Quantana share the ticker **QUANTANA**. The network identifies which asset is sent or received. Public deposits and withdrawals open after the Solana mint and reserves are configured.
+
+The local custody demo pairs a Solana localnet Token-2022 fixture with native QUANTANA at 1:1 and defaults to a 2 QUANTANA capacity. The service checks funded reserves and pending payouts before accepting a transfer. Quantana payouts transfer native coins from a funded Falcon reserve. Reverse payouts release tokens held on Solana.
 
 ```mermaid
 sequenceDiagram
@@ -154,11 +156,11 @@ sequenceDiagram
     participant R as Backend and SQLite journal
     participant Q as Quantana
     Note over R: Each signed wire is recorded before broadcast
-    S->>R: TEST deposit finalizes and is collected
+    S->>R: Solana token deposit finalizes and is collected
     R->>Q: Send native QUANTANA using Falcon-512
     Q-->>R: Payout finalizes
     Q->>R: Falcon-signed QUANTANA return finalizes
-    R->>S: Release TEST from the Solana reserve
+    R->>S: Release tokens from the Solana reserve
     S-->>R: Payout finalizes
 ```
 
