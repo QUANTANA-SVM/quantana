@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Wallet, Rpc } from './dist/sdk.js';
+import { QTA_RATIO } from './bridge-instructions.mjs';
 import { connectLaunchpad } from './launchpad-client.mjs';
 import { authorize, bridgeOrderId, bridgeScope } from './web/proofs.mjs';
 import { bridgeDepositInstructions } from './web/bridge-deposit.mjs';
@@ -18,6 +19,9 @@ const spl = new Rpc(config.solana);
 const app = await connectLaunchpad(launchpad);
 const finalized = { commitment: 'finalized' };
 const testAmount = '1250000';
+const testAtoms = BigInt(testAmount);
+const testQta = Number(testAtoms * QTA_RATIO);
+const resume = process.env.QTA_BRIDGE_TEST_EXISTING_ORDER;
 
 async function api(path, body, expected = 200) {
     const response = await fetch(new URL(`/api/bridge${path}`, web), body && {
@@ -63,21 +67,23 @@ async function proven(rpc, signature, falcon) {
 }
 
 const balance = async () => (await native.request('getBalance', [wallet.address, finalized])).value;
-const startBalance = await balance();
+const startBalance = await balance() - (resume ? testQta : 0);
 const outbound = order('solana');
 await api('/lock-solana', { ...outbound.input, amount: '1250001' }, 403);
 await api('/lock-solana', order('solana', '2000001').input, 400);
 
-const locks = await Promise.all([api('/lock-solana', outbound.input), api('/lock-solana', outbound.input)]);
-assert.equal(locks[0].record, outbound.record);
-assert.equal(locks[0].sourceSignature, locks[1].sourceSignature);
-console.log(JSON.stringify({ queued: locks[0] }));
-const out = await settle(outbound.record);
+if (!resume) {
+    const locks = await Promise.all([api('/lock-solana', outbound.input), api('/lock-solana', outbound.input)]);
+    assert.equal(locks[0].record, outbound.record);
+    assert.equal(locks[0].sourceSignature, locks[1].sourceSignature);
+    console.log(JSON.stringify({ queued: locks[0] }));
+}
+const out = await settle(resume ?? outbound.record);
 const outSolana = await proven(spl, out.sourceSignature, false);
 const outQuantana = await proven(native, out.destinationSignature, true);
-assert.equal(await balance(), startBalance + 1_250_000_000);
+assert.equal(await balance(), startBalance + testQta);
 const pending = await api('');
-assert.equal(BigInt(pending.vaultAtoms) - BigInt(start.vaultAtoms), 1_250_000n);
+assert.equal(BigInt(pending.vaultAtoms) - BigInt(start.vaultAtoms), resume ? 0n : testAtoms);
 
 const inbound = order('quantana');
 const wrong = await app.prepare(wallet, bridgeDepositInstructions(wallet.address, start.quantanaVault, '1249999', inbound.record));
@@ -92,10 +98,13 @@ const backSolana = await proven(spl, back.destinationSignature, false);
 const backQuantana = await proven(native, back.sourceSignature, true);
 assert.equal(await balance(), startBalance - backQuantana.fee);
 assert.deepEqual(await api('/lock-quantana', reverseInput), back);
-assert.deepEqual(await api('/lock-solana', outbound.input), out);
+if (!resume) assert.deepEqual(await api('/lock-solana', outbound.input), out);
 
 const end = await api('');
-for (const field of ['lockedAtoms', 'redeemableAtoms', 'vaultAtoms', 'demoBalanceAtoms']) assert.equal(end[field], start[field]);
+for (const field of ['lockedAtoms', 'redeemableAtoms', 'vaultAtoms']) {
+    assert.equal(BigInt(end[field]), BigInt(start[field]) - (resume ? testAtoms : 0n));
+}
+assert.equal(BigInt(end.demoBalanceAtoms), BigInt(start.demoBalanceAtoms) + (resume ? testAtoms : 0n));
 const replay = await Promise.all(peerUrls.map(async url => {
     const rpc = new Rpc(url);
     const deadline = Date.now() + 90_000;

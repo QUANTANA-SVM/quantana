@@ -4,7 +4,7 @@
 
 Публичный Bridge использует Solana localnet и нативную QTA. Тестовый mint
 Token-2022 имеет шесть знаков, фиксированный выпуск и отключённые mint/freeze
-authorities. Оба RPC слушают loopback и привязаны к конкретным genesis.
+authorities. Оба RPC доступны через loopback и привязаны к конкретным genesis.
 
 - Solana → Quantana. Сервис переводит TEST из демо-кошелька в хранилище
   Token-2022. После финализации сервис подписывает перевод нативной QTA

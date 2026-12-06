@@ -38,7 +38,7 @@ function amountAndNonce(input) {
     return { amount: Number(amount), nonce };
 }
 
-function nativeDeposit(input, { wallet, amount, id }, vault) {
+export function nativeDeposit(input, { wallet, amount, id }, vault) {
     if (typeof input !== 'string' || input.length > 5464) fail(400, 'Invalid signed Falcon transaction.');
     try {
         const wire = Buffer.from(input, 'base64');
@@ -46,16 +46,19 @@ function nativeDeposit(input, { wallet, amount, id }, vault) {
         const signature = transactionId(wire);
         const message = wire.subarray(0, -64);
         const [decoded, end] = messageDecoder.read(message, 0);
-        const { instructions, staticAccounts } = decoded;
-        if (end !== message.length || decoded.version !== 1 || staticAccounts[0] !== wallet || instructions.length !== 3) throw new Error();
-        const [transfer, reference, authorization] = instructions;
-        const accounts = (transfer.accountIndices ?? []).map(index => staticAccounts[index]);
-        const data = Buffer.from(transfer.data ?? []);
-        if (staticAccounts[transfer.programAddressIndex] !== systemProgram || accounts.length !== 2
+        if (end !== message.length || decoded.version !== 1 || decoded.header.numSignerAccounts !== 1
+            || decoded.numInstructions !== 3 || decoded.staticAccounts[0] !== wallet) throw new Error();
+        const { staticAccounts } = decoded;
+        const [transfer, reference, authorization] = decoded.instructionPayloads;
+        const programs = decoded.instructionHeaders.map(header => staticAccounts[header.programAccountIndex]);
+        const accounts = transfer.instructionAccountIndices.map(index => staticAccounts[index]);
+        const data = Buffer.from(transfer.instructionData);
+        if (programs[0] !== systemProgram || accounts.length !== 2
             || accounts[0] !== wallet || accounts[1] !== vault || data.length !== 12 || data.readUInt32LE(0) !== 2
-            || data.readBigUInt64LE(4) !== BigInt(amount) * QTA_RATIO || staticAccounts[reference.programAddressIndex] !== memoProgram
-            || reference.accountIndices?.length || !Buffer.from(reference.data ?? []).equals(Buffer.from(bridgeMemo(id)))
-            || staticAccounts[authorization.programAddressIndex] !== AUTHORIZATION_PROGRAM) throw new Error();
+            || data.readBigUInt64LE(4) !== BigInt(amount) * QTA_RATIO || programs[1] !== memoProgram
+            || reference.instructionAccountIndices.length || !Buffer.from(reference.instructionData).equals(Buffer.from(bridgeMemo(id)))
+            || programs[2] !== AUTHORIZATION_PROGRAM || authorization.instructionAccountIndices.length
+            || Buffer.from(authorization.instructionData).subarray(0, 4).toString() !== 'QF01') throw new Error();
         return { wire, signature };
     } catch {
         fail(400, 'The signed transaction must contain this order’s QTA transfer and memo.');
@@ -241,7 +244,7 @@ export function bridgeService({ genesis, state, verify, serialize }) {
     async function reconcile(bridge, order) {
         const { db } = bridge;
         const fromSolana = order.source === 'solana';
-        const changeStage = stage => db.prepare('UPDATE orders SET stage = ? WHERE id = ?').run(stage, order.id);
+        const changeStage = stage => db.prepare('UPDATE orders SET stage = ? WHERE id = ? AND stage = ?').run(stage, order.id, order.stage);
         if (!order.destination_signature) {
             const source = fromSolana ? bridge.spl : bridge.native;
             const state = await progress(source, order.source_wire, order.source_signature, order.source_height);
@@ -256,7 +259,8 @@ export function bridgeService({ genesis, state, verify, serialize }) {
                 return;
             }
             db.prepare(`UPDATE orders SET stage = 'destination-confirming', destination_wire = ?,
-                destination_signature = ?, destination_height = ? WHERE id = ?`).run(
+                destination_signature = ?, destination_height = ? WHERE id = ? AND stage = 'source-confirming'
+                AND destination_signature IS NULL`).run(
                 Buffer.from(transfer.wire).toString('base64'), transfer.signature, transfer.height, order.id,
             );
             return;
