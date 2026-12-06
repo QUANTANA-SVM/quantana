@@ -25,10 +25,13 @@ if (!programs.every(program => program?.executable)) throw new Error('Launchpad 
 const port = Number(process.env.QTA_WEB_PORT ?? 4173);
 const origin = `http://127.0.0.1:${port}`;
 const originsByHost = new Map([[new URL(origin).host, origin]]);
-if (process.env.QTA_WEB_PUBLIC_ORIGIN) {
-    const publicUrl = new URL(process.env.QTA_WEB_PUBLIC_ORIGIN);
-    if (publicUrl.protocol !== 'https:' || publicUrl.origin !== process.env.QTA_WEB_PUBLIC_ORIGIN) {
-        throw new Error('QTA_WEB_PUBLIC_ORIGIN must be an HTTPS origin without a path.');
+const publicOrigins = [process.env.QTA_WEB_PUBLIC_ORIGIN, ...(process.env.QTA_WEB_PUBLIC_ORIGINS ?? '').split(',')];
+for (const value of publicOrigins) {
+    const publicOrigin = value?.trim();
+    if (!publicOrigin) continue;
+    const publicUrl = new URL(publicOrigin);
+    if (publicUrl.protocol !== 'https:' || publicUrl.origin !== publicOrigin) {
+        throw new Error('Configured public origins must be HTTPS origins without a path.');
     }
     originsByHost.set(publicUrl.host, publicUrl.origin);
 }

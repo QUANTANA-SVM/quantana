@@ -22,7 +22,9 @@ npm run web:start --prefix quantana/ts
 
 The server reads `quantana-state/launchpad/config.json`, verifies the RPC genesis and the launchpad and Raydium programs, and forwards a restricted set of RPC methods. Set `QTA_LAUNCHPAD_CONFIG` to choose another deployment and `QTA_WEB_PORT` to choose another port. The ledger stores coin state. The server stores creator-signed coin details, uploaded images, and faucet claims in `quantana-state/web` by default, configurable via `QTA_WEB_STATE`.
 
-For HTTPS access through a reverse proxy, set `QTA_WEB_PUBLIC_ORIGIN` to the exact browser origin, including its port. The proxy must preserve the request's Host header. See the [IP deployment configuration](local/nginx/quantana-ip.conf). Quantana and Solana RPC listeners stay private. The site's restricted RPC proxy and the test bridge are served from the same HTTPS origin.
+For HTTPS access through a reverse proxy, set `QTA_WEB_PUBLIC_ORIGIN` to the exact browser origin, including its port. `QTA_WEB_PUBLIC_ORIGINS` accepts additional comma-separated HTTPS origins. The proxy must preserve the request's Host header. Install [the shared routes](local/nginx/quantana-site.conf) in `/etc/nginx/snippets` and [the IP deployment configuration](local/nginx/quantana-ip.conf) in `/etc/nginx/conf.d`. Quantana and Solana RPC listeners stay private. The site's restricted RPC proxy and the test bridge are served from the same HTTPS origin.
+
+For `quantana.technology`, install the [HTTP virtual host](local/nginx/quantana-domain-http.conf) in `/etc/nginx/conf.d` and create `/var/www/quantana-acme/.well-known/acme-challenge`. Once public DNS resolves to this server or a proxy that forwards the challenge, use `certbot certonly --webroot -w /var/www/quantana-acme -d quantana.technology`. Then install the [HTTPS virtual host](local/nginx/quantana-domain-https.conf) and add `https://quantana.technology` to `QTA_WEB_PUBLIC_ORIGINS`. The domain and IP have separate browser storage. Use the encrypted wallet backup to move an existing Falcon address between them.
 
 ## Explorer
 

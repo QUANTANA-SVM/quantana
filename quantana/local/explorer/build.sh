@@ -29,7 +29,9 @@ writeFileSync(config, upstream(config)
 writeFileSync(cluster, upstream(cluster)
     .replace('export const CLUSTERS = [Cluster.Mainnet, Cluster.Testnet, Cluster.Devnet, Cluster.Custom];', 'export const CLUSTERS: Cluster[] = [Cluster.Testnet];')
     .replace("return 'Testnet';", "return 'Quantana Testnet';")
-    .replace('export const DEFAULT_CLUSTER = Cluster.Mainnet;', 'export const DEFAULT_CLUSTER = Cluster.Testnet;'));
+    .replace('export const DEFAULT_CLUSTER = Cluster.Mainnet;', 'export const DEFAULT_CLUSTER = Cluster.Testnet;')
+    .replace('return process.env.NEXT_PUBLIC_TESTNET_RPC_URL || modifyUrl(TESTNET_URL);',
+        "return typeof window === 'undefined'\n                ? process.env.NEXT_PUBLIC_TESTNET_RPC_URL || modifyUrl(TESTNET_URL)\n                : new URL('/explorer-rpc', window.location.origin).href;"));
 writeFileSync(programs, upstream(programs).replace(
     'export const PROGRAM_INFO_BY_ID: { [address: string]: ProgramInfo } = {',
     `export const PROGRAM_INFO_BY_ID: { [address: string]: ProgramInfo } = {
