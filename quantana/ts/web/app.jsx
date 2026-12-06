@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp, Dice1, Dice2, Dice3, Dice4, Dice5, Dice6,
-    Copy, Crosshair, ImagePlus, LockKeyhole, ShieldCheck, Wallet as WalletIcon, X } from 'lucide-react';
+    Copy, ImagePlus, LockKeyhole, ShieldCheck, Wallet as WalletIcon, X } from 'lucide-react';
 import { PublicKey, SystemProgram } from '@solana/web3.js';
 import { CAP, LEGACY_MIGRATION_QUOTE, MIGRATION_RENT_BUDGET, QTA, connectLaunchpad, reserveAt } from '../launchpad-client.mjs';
 import { authorize, faucetScope, labelScope } from './proofs.mjs';
 import { Board, identity, stage, TokenMark } from './board.jsx';
 import { Bridge } from './bridge.jsx';
 import { NetworkLanding } from './landing.jsx';
+import quantanaLogo from './quantana-logo.webp';
 import { LAUNCHPAD_HOST, readRoute, siteLinks } from './site-routes.mjs';
 import { DESCRIPTION_LIMIT } from './coin-media.mjs';
 import { coinLinkFields, coinLinks } from './coin-links.mjs';
@@ -728,7 +729,9 @@ function App() {
 
     return <>
         <header className={`topbar${route.home ? ' topbar-home' : ''}`}><div className="topbar-inner">
-            <a className="brand" href={links.home} onClick={follow} aria-label="Quantana home"><span className="brand-icon"><Crosshair size={21}/></span>Quantana</a>
+            <a className="brand" href={links.home} onClick={follow} aria-label="Quantana home">
+                <img className="brand-icon" src={quantanaLogo} width="36" height="36" alt=""/>Quantana
+            </a>
             <nav aria-label="Main navigation">
                 <a aria-current={route.home ? 'page' : undefined} href={links.home} onClick={follow}>Network</a>
                 <a href={links.explorer}>Explorer</a>

@@ -34,7 +34,7 @@ h1, h2 { letter-spacing: -.05em; }
 .topbar { background: var(--raised); border-bottom: 1px solid var(--stroke); }
 .topbar-inner { height: 57px; max-width: 1280px; margin: auto; padding: 0 32px; display: flex; align-items: center; gap: 29px; }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 850; letter-spacing: -.055em; }
-.brand-icon { display: grid; place-items: center; width: 31px; height: 31px; border: 1px solid #987388; color: var(--signal); }
+.brand-icon { display: block; flex: none; width: 36px; height: 36px; object-fit: contain; }
 nav { height: 100%; display: flex; align-items: stretch; gap: 18px; }
 nav > * { display: grid; place-items: center; padding: 0 2px; color: var(--muted); border: 0; font: 600 12px var(--mono); }
 nav > *:hover { color: var(--ink); }
@@ -159,7 +159,7 @@ dialog::backdrop { background: #080509de; }
     nav { gap: 10px; }
     nav > * { font-size: 12px; }
     .brand { font-size: 18px; }
-    .brand-icon { width: 27px; height: 27px; }
+    .brand-icon { width: 31px; height: 31px; }
     .wallet-button { padding: 0 9px; font-size: 11px; min-height: 35px; }
     .wallet-button svg { display: none; }
     .wrap { padding-inline: 14px; }
@@ -297,7 +297,6 @@ nav > .bracket { display: inline-flex; }
 @media (max-width: 360px) {
     .board-sort { margin-left: 0; }
     .brand { font-size: 15px; }
-    .brand-icon { display: none; }
 }
 .modal-form textarea { padding: 10px; color: var(--ink); background: #211923; border: 1px solid #473747; border-radius: 5px; width: 100%; resize: vertical; }
 .modal-form .upload-zone { position: relative; display: flex; align-items: center; gap: 12px; padding: 11px 12px; min-height: 66px; border: 1px dashed #51404e; border-radius: 6px; background: var(--raised); overflow: hidden; cursor: pointer; }
@@ -369,7 +368,6 @@ nav > .bracket { display: inline-flex; }
 .topbar-home { position: absolute; inset: 0 0 auto; }
 .topbar-inner { height: 74px; gap: 32px; }
 .brand { font-size: 16px; font-weight: 650; letter-spacing: 0; gap: 8px; }
-.brand-icon { width: auto; height: auto; color: #ecc2dd; border: 0; }
 .topbar nav { margin-left: auto; gap: 30px; }
 .topbar nav > * { align-content: center; font: 450 14px/1 'Inter Variable', Inter, sans-serif; white-space: nowrap; }
 .topbar nav > [aria-current=page] { color: #fff5ee; }
@@ -390,7 +388,11 @@ nav > .bracket { display: inline-flex; }
 .create-link:hover { text-decoration: none; }
 .king-section > h1 { font-family: 'Inter Variable', Inter, sans-serif; font-size: 17px; font-weight: 550; }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
+    .topbar-inner { gap: 16px; }
+    .topbar nav { gap: 18px; }
+}
+@media (max-width: 780px) {
     .topbar { width: calc(100% - 24px); margin-top: 12px; }
     .topbar-inner { height: auto; padding: 12px 14px 8px; flex-wrap: wrap; gap: 7px 12px; }
     .top-actions { margin-left: auto; }
