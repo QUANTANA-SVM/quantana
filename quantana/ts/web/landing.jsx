@@ -177,11 +177,20 @@ function BlockTable({ blocks, explorer }) {
     </table></div>;
 }
 
+const protocolNotations = {
+    falcon: ['SHA-256(tag ∥ pk)', '|pk| = 897 B'],
+    svm: ['Verify(pk, digest, σ)', 'is_signer = true'],
+};
+
 function ProtocolIllustration({ kind, label, steps }) {
     const canvas = useRef(null);
     useEffect(() => mountProtocolScene(canvas.current, kind), [kind]);
     return <figure className={`protocol-illustration protocol-illustration-${kind}`}>
         <div className="protocol-scene" aria-hidden="true">
+            <div className="protocol-field">
+                {protocolNotations[kind].map(notation => <code key={notation}>{notation}</code>)}
+                <i/><i/><i/>
+            </div>
             <canvas ref={canvas} data-protocol-scene={kind}/>
         </div>
         <figcaption className="protocol-flow">

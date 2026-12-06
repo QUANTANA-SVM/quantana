@@ -136,8 +136,8 @@ function drawOrbits(context, rings, project, front) {
     }
 }
 
-function drawFalcon(context, project, progress) {
-    const view = rotate(-.14 + progress * .38, -.46 + progress * 1.36, -.18 + progress * .1);
+function drawFalcon(context, project, progress, x, y) {
+    const view = rotate(-.14 + progress * .38 - y * .14, -.46 + progress * 1.36 + x * .2, -.18 + progress * .1);
     const rings = orbits.map(ring => ({ ...ring, vertices: ring.vertices.map(view) }));
     drawOrbits(context, rings, project, false);
     drawSurfaces(context, crystal, view, project);
@@ -172,8 +172,8 @@ function plate(height, color, index) {
     ];
 }
 
-function drawSvm(context, project, progress) {
-    const view = rotate(.53 + progress * .13, -.64 + progress * .81, -.07);
+function drawSvm(context, project, progress, x, y) {
+    const view = rotate(.53 + progress * .13 - y * .13, -.64 + progress * .81 + x * .19, -.07);
     const spread = .39 + progress * .41;
     const layers = [bronze, mauve, pearl].flatMap((color, index) => plate((index - 1) * spread, color, index));
 
@@ -191,27 +191,40 @@ function drawSvm(context, project, progress) {
 export function mountProtocolScene(canvas, kind) {
     const context = canvas.getContext('2d');
     if (!context) return undefined;
+    const stage = canvas.parentElement;
     const painter = kind === 'falcon' ? drawFalcon : drawSvm;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const connection = navigator.connection;
     const life = new AbortController();
     const passive = { passive: true, signal: life.signal };
     let width = 0, height = 0;
-    let visible = true;
+    let visible = !('IntersectionObserver' in window);
     let frame = null;
+    let x = 0, y = 0;
+    let targetX = 0, targetY = 0;
+
+    const motionEnabled = () => !reduced.matches && !connection?.saveData;
 
     function draw() {
         frame = null;
         if (!width || !height) return;
         const bounds = canvas.getBoundingClientRect();
-        const progress = reduced.matches || navigator.connection?.saveData ? .52
+        const progress = !motionEnabled() ? .52
             : Math.min(1, Math.max(0, (window.innerHeight - bounds.top) / (window.innerHeight + height)));
+        x += (targetX - x) * .17;
+        y += (targetY - y) * .17;
+        if (Math.abs(targetX - x) + Math.abs(targetY - y) > .002) {
+            requestDraw();
+        } else {
+            [x, y] = [targetX, targetY];
+        }
         const scale = Math.min(width * .29, height * .337);
         const project = ([x, y, z]) => {
             const depth = 1 / (1 - z * .15);
             return [width * .5 + x * scale * depth, height * .5 - y * scale * depth];
         };
         context.clearRect(0, 0, width, height);
-        painter(context, project, progress);
+        painter(context, project, progress, x, y);
     }
 
     function requestDraw() {
@@ -230,28 +243,49 @@ export function mountProtocolScene(canvas, kind) {
         requestDraw();
     }
 
-    const viewport = 'IntersectionObserver' in window ? new IntersectionObserver(([entry]) => {
-        visible = entry.isIntersecting;
-        if (visible) requestDraw();
+    function synchronize() {
+        const active = visible && !document.hidden;
+        stage.toggleAttribute('data-ambient', active && motionEnabled());
+        if (!active || !motionEnabled()) x = y = targetX = targetY = 0;
+        if (active) requestDraw();
         else {
             cancelAnimationFrame(frame);
             frame = null;
         }
+    }
+
+    const viewport = 'IntersectionObserver' in window ? new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        synchronize();
     }) : null;
     const geometry = 'ResizeObserver' in window ? new ResizeObserver(resize) : null;
     viewport?.observe(canvas);
     geometry?.observe(canvas);
     resize();
+    synchronize();
+    stage.addEventListener('pointermove', event => {
+        if (event.pointerType !== 'mouse' || !motionEnabled()) return;
+        const bounds = stage.getBoundingClientRect();
+        targetX = Math.min(1, Math.max(-1, (event.clientX - bounds.left) / bounds.width * 2 - 1));
+        targetY = Math.min(1, Math.max(-1, (event.clientY - bounds.top) / bounds.height * 2 - 1));
+        requestDraw();
+    }, passive);
+    stage.addEventListener('pointerleave', () => {
+        targetX = targetY = 0;
+        if (motionEnabled()) requestDraw();
+    }, passive);
     window.addEventListener('scroll', () => {
-        if (!reduced.matches && !navigator.connection?.saveData) requestDraw();
+        if (motionEnabled()) requestDraw();
     }, passive);
     window.addEventListener('resize', resize, passive);
-    document.addEventListener('visibilitychange', requestDraw, passive);
-    reduced.addEventListener('change', requestDraw, passive);
+    document.addEventListener('visibilitychange', synchronize, passive);
+    reduced.addEventListener('change', synchronize, passive);
+    connection?.addEventListener('change', synchronize, passive);
     return () => {
         cancelAnimationFrame(frame);
         life.abort();
         viewport?.disconnect();
         geometry?.disconnect();
+        stage.removeAttribute('data-ambient');
     };
 }
