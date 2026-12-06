@@ -7,11 +7,13 @@ import { CAP, MIGRATION_RENT_BUDGET, QTA, connectLaunchpad, reserveAt } from '..
 import { authorize, faucetScope, labelScope } from './proofs.mjs';
 import { Board, identity, stage, TokenMark } from './board.jsx';
 import { Bridge } from './bridge.jsx';
+import { NetworkLanding } from './landing.jsx';
 import { DESCRIPTION_LIMIT } from './coin-media.mjs';
 import { coinLinkFields, coinLinks } from './coin-links.mjs';
 import { prepareCoinImage } from './image-upload.mjs';
 import { downloadVault, makeVault, restoreVault, storedVault, unlockVault } from './vault.mjs';
-import '@fontsource-variable/manrope';
+import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/geist-mono/wght.css';
 import './app.css';
 
 const TOK = 1_000_000n;
@@ -27,6 +29,7 @@ function exact(value, unit = QTA) {
 const signedAmount = value => value < 0n ? `−${exact(-value)}` : exact(value);
 const short = value => value ? `${value.slice(0, 5)}…${value.slice(-4)}` : '—';
 const routeFromUrl = () => ({
+    home: location.pathname === '/' && !new URLSearchParams(location.search).has('market'),
     create: location.pathname === '/create',
     bridge: location.pathname === '/bridge',
     market: new URLSearchParams(location.search).get('market'),
@@ -288,7 +291,7 @@ function LaunchCoinForm({ back, submit, busy, ready, pending, warning }) {
     }
 
     return <section className="create-page" aria-labelledby="create-title">
-        <a className="bracket" href="/" onClick={back}>Go back</a>
+        <a className="bracket" href="/board" onClick={back}>Go back</a>
         <h1 id="create-title">Create a coin</h1>
         <form className="modal-form launch-form" onSubmit={event => { if (preparing || error) event.preventDefault(); else submit(event, image); }}>
             <label>Name<input name="name" placeholder="Coin name" minLength={2} maxLength={28} defaultValue={pending?.data.name} required/></label>
@@ -350,7 +353,6 @@ function App() {
     const [markets, setMarkets] = useState([]);
     const [ready, setReady] = useState(false);
     const [route, setRoute] = useState(routeFromUrl);
-    const [connected, setConnected] = useState(false);
     const [wallet, setWallet] = useState(null);
     const [walletSnapshot, setWalletSnapshot] = useState(null);
     const [poolSnapshot, setPool] = useState(null);
@@ -401,10 +403,10 @@ function App() {
     async function refresh(nextApp = app, nextWallet = wallet, nextMarket = market) {
         if (!nextApp) return;
         const version = ++refreshVersion.current;
-        const [rows, labels, health] = await Promise.all([nextApp.markets(), api('/api/labels'), nextApp.rpc.request('getHealth')]);
+        const [rows, labels] = await Promise.all([nextApp.markets(), api('/api/labels')]);
         if (version !== refreshVersion.current) return;
         const ordered = rows.map(row => ({ ...row, label: labels[row.curve] })).sort((a, b) => Number(Boolean(a.pool)) - Number(Boolean(b.pool)) || a.mint.localeCompare(b.mint));
-        setMarkets(ordered); setReady(true); setConnected(health === 'ok');
+        setMarkets(ordered); setReady(true);
         const target = ordered.find(row => row.curve === nextMarket?.curve);
         const [balanceData, poolData] = await Promise.all([
             nextWallet ? nextApp.walletBalances(key(nextWallet.address), target ? key(target.mint) : undefined) : null,
@@ -456,7 +458,6 @@ function App() {
     function refreshWalletData() {
         return refresh().catch(() => {
             setConnectionError('Market and wallet data could not refresh. Retrying automatically…');
-            setConnected(false);
         });
     }
 
@@ -639,16 +640,20 @@ function App() {
     }
 
     return <>
-        <header className="topbar"><div className="topbar-inner">
-            <a className="brand" href="/" onClick={follow} aria-label="Quantana Launchpad"><span className="brand-icon"><Crosshair size={17}/></span>Quantana</a>
+        <header className={`topbar${route.home ? ' topbar-home' : ''}`}><div className="topbar-inner">
+            <a className="brand" href="/" onClick={follow} aria-label="Quantana home"><span className="brand-icon"><Crosshair size={21}/></span>Quantana</a>
             <nav aria-label="Main navigation">
-                <a className="bracket" aria-current={!active && !route.create && !route.bridge ? 'page' : undefined} href="/" onClick={follow}>Board</a>
-                <a className="bracket" aria-current={route.bridge ? 'page' : undefined} href="/bridge" onClick={follow}>Bridge</a>
-                <button type="button" className="bracket" onClick={() => { if (requireWallet('send')) { setWarning(''); setModal('send'); } }}>Send QTA</button>
+                <a aria-current={route.home ? 'page' : undefined} href="/" onClick={follow}>Network</a>
+                <a href="/explorer">Explorer</a>
+                <a aria-current={!route.home && !route.bridge ? 'page' : undefined} href="/board" onClick={follow}>Launchpad</a>
+                <a aria-current={route.bridge ? 'page' : undefined} href="/bridge" onClick={follow}>Bridge</a>
+                <button type="button" onClick={() => { if (requireWallet('send')) { setWarning(''); setModal('send'); } }}>Send QTA</button>
             </nav>
-            <div className="top-actions"><span className="network"><i className={connected ? 'online' : ''}/>{connected ? 'Local testnet' : 'Connecting'}</span><button type="button" className="wallet-button" disabled={!config} onClick={() => { setWalletNext(null); setModal('wallet'); }}><WalletIcon size={15}/>{walletTitle}</button></div>
+            <div className="top-actions"><button type="button" className="wallet-button" disabled={!config} onClick={() => { setWalletNext(null); setModal('wallet'); }}><WalletIcon size={15}/>{walletTitle}</button></div>
         </div></header>
-        <main className="wrap">
+        <main className={route.home ? 'network-page' : 'wrap'}>
+            {route.home && <NetworkLanding follow={follow}/>}
+            {!route.home && <>
             {connectionError && <p className="alert-bar" role="status">{connectionError}</p>}
             {pendingReview && !review && <div className="alert-bar" role="status"><span>Transaction awaiting confirmation</span>
                 <button type="button" className="text-button" onClick={showPending}>Check pending transaction</button></div>}
@@ -659,7 +664,7 @@ function App() {
                 : route.create ? <LaunchCoinForm key={pendingLaunch?.address ?? 'new'} back={follow} busy={busy} ready={Boolean(app)} pending={pendingLaunch} warning={warning} submit={createMarket}/>
                 : !active ? <Board coins={markets} open={setMarket} ready={ready} create={follow} controls={boardControls} onControls={setBoardControls}/>
                 : <>
-            <div className="coin-breadcrumb"><a className="bracket" href="/" onClick={follow}>Go back</a>{market && <span>{display}</span>}</div>
+            <div className="coin-breadcrumb"><a className="bracket" href="/board" onClick={follow}>Go back</a>{market && <span>{display}</span>}</div>
             {market ? <div className="desk">
                 <section className="panel market-panel" aria-label="Selected coin">
                     <div className="market-head">
@@ -717,6 +722,7 @@ function App() {
             </div> : <section className="panel empty"><Activity size={25}/><h1>{ready ? 'Coin not found' : 'Loading coin'}</h1><p>{ready ? 'Choose a coin from the board.' : 'Reading live market data.'}</p></section>}
             </>}
             <footer><span><CircleHelp size={15}/> Testnet · QTA has no market value</span><span className="mono">{config ? `Genesis ${short(config.genesis)}` : 'Quantana'}</span></footer>
+            </>}
         </main>
         {modal === 'wallet' && config && <AccountDialog wallet={wallet} config={config} balances={balances} balanceLoading={Boolean(wallet && !snapshot)}
             onWallet={(next, created) => {

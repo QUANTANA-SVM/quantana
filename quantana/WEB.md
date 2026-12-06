@@ -1,8 +1,12 @@
-# Quantana Coin Board
+# Quantana web testnet
 
-Open `http://127.0.0.1:4173/` on the computer running Quantana, or open [the hosted testnet](https://144.31.103.70:8443/) directly. The board shows live coins with artwork, a King of the Hill section for the active curve with the most QTA raised, search, and market-stage filters. The board also opens at `/board`. To launch a coin, use `/create`. Coin pages retain their `/?market=<curve address>` links.
+Open `http://127.0.0.1:4173/` on the computer running Quantana, or open [the hosted testnet](https://144.31.103.70:8443/) directly. The home page shows finalized slots and blocks, current vote accounts, and transaction rates derived from the last five RPC performance samples. User TPS excludes votes. The web server coalesces requests and caches each snapshot for eight seconds.
 
-The compact board, chart beside the order form, and single-column creation page use the August 13, 2024 captures as layout references. Quantana uses its own English interface, artwork, RPC integration, and Falcon wallet. [Archived board](https://web.archive.org/web/20240813020029/https://pump.fun/board) · [Archived creation page](https://web.archive.org/web/20240813024212/https://pump.fun/create) · [2024 coin-page screenshot (p. 47)](https://www.beosin.com/resources/2024_Global_Web3_Security_Report%2C_AML_Analysis_%26_Crypto_Regulatory_Landscape.pdf#page=47)
+Open `/board` for live coin artwork, King of the Hill, search, and filters. Use `/create` to launch a coin. Existing `/?market=<curve address>` links open their coin pages.
+
+The home and launchpad share the palette, typography, and controls from the [Raycast reference](https://styles.refero.design/style/3b6a17f0-3bdf-418c-a95e-0b89e5a8b2f8). The hero uses a static frame from the Raycast artwork, included with the requested design reproduction permission. Inter and Geist Mono are bundled through Fontsource.
+
+The board, coin page, and creation form retain their existing layouts and Quantana wallet integration.
 
 The board retains the featured-coin and card-grid flow adapted from the MIT-licensed [2024 Pump-style frontend](https://github.com/bharathbabu3017/pump-fun-clone-evm/tree/eb2684db482d28bb9b5d865f316fb6234e642655/frontend). See the [upstream MIT notice](ts/web/BOARD-LICENSE).
 
@@ -19,6 +23,12 @@ npm run web:start --prefix quantana/ts
 The server reads `quantana-state/launchpad/config.json`, verifies the RPC genesis and the launchpad and Raydium programs, and forwards a restricted set of RPC methods. Set `QTA_LAUNCHPAD_CONFIG` to choose another deployment and `QTA_WEB_PORT` to choose another port. The ledger stores coin state. The server stores creator-signed coin details, uploaded images, and faucet claims in `quantana-state/web` by default, configurable via `QTA_WEB_STATE`.
 
 For HTTPS access through a reverse proxy, set `QTA_WEB_PUBLIC_ORIGIN` to the exact browser origin, including its port. The proxy must preserve the request's Host header. See the [IP deployment configuration](local/nginx/quantana-ip.conf). Quantana and Solana RPC listeners stay private. The site's restricted RPC proxy and the test bridge are served from the same HTTPS origin.
+
+## Explorer
+
+The [hosted explorer](https://144.31.103.70:8443/explorer) uses the MIT-licensed [Solana Foundation Explorer](https://github.com/solana-foundation/explorer/tree/acbcdce9694c3664d232cb4fd795639aabe6414b) with Quantana Testnet selected. The explorer reads blocks, accounts, and transactions directly from the validator. Historical results reflect the validator's ledger retention. Its `/explorer-rpc` endpoint accepts a bounded list of read-only methods.
+
+On the server, create `/opt/quantana-explorer` owned by `quantana`, then run `quantana/local/explorer/build.sh /opt/quantana-explorer https://144.31.103.70:8443` as that user. Install `quantana/local/explorer/quantana-explorer.service` in `/etc/systemd/system`, then run `systemctl daemon-reload` and `systemctl enable --now quantana-explorer`. Nginx forwards `/explorer` and its subpaths to port 4174 on loopback.
 
 The **Get 5 QTA** button uses a separate funded Falcon wallet named `faucet.json` in that directory. The faucet issues one grant per wallet address while funds last.
 If the browser misses the faucet response, use the same button to check the original grant. The server persists the signed transfer before submission.

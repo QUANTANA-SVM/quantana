@@ -1,0 +1,21 @@
+[Unit]
+Description=Solana Explorer for the Quantana testnet
+After=network.target quantana-web.service
+
+[Service]
+User=quantana
+WorkingDirectory=/opt/quantana-explorer
+Environment=TESTNET_RPC_URL=http://127.0.0.1:4173/explorer-rpc
+Environment=SEO_DISALLOW_BOTS=true
+Environment=NEXT_TELEMETRY_DISABLED=1
+Environment=NODE_ENV=production
+ExecStart=/usr/local/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 4174
+Restart=on-failure
+RestartSec=4
+NoNewPrivileges=true
+UMask=0077
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

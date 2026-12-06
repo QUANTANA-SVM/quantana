@@ -11,6 +11,8 @@ import { DESCRIPTION_LIMIT, imageDigest, imageExtension, MAX_IMAGE_BYTES, validC
 import { coinLinks } from './coin-links.mjs';
 import { recentTrades } from './trade-history.mjs';
 import { bridgeService } from './bridge-service.mjs';
+import { networkSnapshot } from './network.mjs';
+import { explorerCommand } from './explorer-rpc.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const state = resolve(process.env.QTA_WEB_STATE ?? join(root, 'quantana-state/web'));
@@ -128,6 +130,17 @@ function serializeBridge(work) {
 
 const methods = new Set(['getGenesisHash', 'getHealth', 'getAccountInfo', 'getMultipleAccounts', 'getBalance', 'getBlockHeight',
     'getLatestBlockhash', 'getSignatureStatuses', 'getProgramAccounts', 'sendTransaction', 'simulateTransaction']);
+async function localRpc(method, params = []) {
+    const response = await fetch(config.rpc, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(5_000),
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    });
+    if (!response.ok) throw new Error(`Quantana RPC returned HTTP ${response.status}`);
+    const { result, error } = await response.json();
+    if (error) throw new Error(`${method}: ${error.message}`);
+    return result;
+}
+const readNetwork = networkSnapshot(localRpc, genesis);
 const mime = { png: 'image/png', webp: 'image/webp', txt: 'text/plain; charset=utf-8', html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', woff: 'font/woff' };
 
 createServer(async (req, res) => {
@@ -141,6 +154,13 @@ createServer(async (req, res) => {
             throw new RequestError(403, 'Use a configured Quantana address.');
         }
         const { pathname, searchParams } = new URL(req.url, requestOrigin);
+        if (req.method === 'GET' && pathname === '/api/network') {
+            const snapshot = await readNetwork().catch(error => {
+                console.error(error.message.slice(0, 300));
+                throw new RequestError(503, 'Live network statistics are temporarily unavailable.');
+            });
+            return sendJson(res, 200, snapshot);
+        }
         if (req.method === 'GET' && pathname === '/api/config') {
             return sendJson(res, 200, { genesis, launchpad, raydium, admin, fee, faucet: Boolean(faucet), drip: drip.toString() });
         }
@@ -164,11 +184,12 @@ createServer(async (req, res) => {
             });
             return sendJson(res, 200, await recentTrades(app, market));
         }
-        if (req.method === 'POST' && pathname === '/rpc') {
+        if (req.method === 'POST' && (pathname === '/rpc' || pathname === '/explorer-rpc')) {
             const command = await body(req);
-            if (!methods.has(command.method) || (command.method === 'getProgramAccounts' && command.params?.[0] !== launchpad)) {
-                return sendJson(res, 200, { jsonrpc: '2.0', id: command.id ?? null, error: { code: -32601, message: 'RPC method unavailable' } });
-            }
+            const error = pathname === '/explorer-rpc' ? explorerCommand(command)
+                : !methods.has(command.method) || (command.method === 'getProgramAccounts' && command.params?.[0] !== launchpad)
+                    ? { code: -32601, message: 'RPC method unavailable' } : null;
+            if (error) return sendJson(res, 200, { jsonrpc: '2.0', id: command.id ?? null, error });
             const reply = await fetch(config.rpc, {
                 method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(command), signal: AbortSignal.timeout(10_000),
             });
