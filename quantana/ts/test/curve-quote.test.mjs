@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CAP, QTA, reserveAt } from '../launchpad-client.mjs';
+import { CAP, MIGRATION_QUOTE, QTA, reserveAt } from '../launchpad-client.mjs';
 import { budgetToFinishCurve, buyForBudget } from '../web/curve-quote.mjs';
 
 test('bonding curve buy includes fee and the full slippage allowance in the budget', () => {
@@ -20,4 +20,14 @@ test('remaining budget buys exactly the remaining inventory', () => {
     const quote = buyForBudget(sold, budget, QTA);
     assert.equal(quote.amount, CAP - sold);
     assert.equal(quote.limit + QTA, budget);
+});
+
+test('new curve quotes respect the recorded 100,000 QTA target', () => {
+    assert.equal(reserveAt(CAP), 10n * QTA);
+    assert.equal(reserveAt(CAP, MIGRATION_QUOTE), 100_000n * QTA);
+    const budget = budgetToFinishCurve(0n, QTA, MIGRATION_QUOTE);
+    assert.equal(budget, 101_001n * QTA);
+    const quote = buyForBudget(0n, budget, QTA, MIGRATION_QUOTE);
+    assert.equal(quote.amount, CAP);
+    assert.equal(quote.pay, 100_000n * QTA);
 });

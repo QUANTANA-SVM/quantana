@@ -12,8 +12,11 @@ import { Rpc, signTransaction, transactionId } from './dist/sdk.js';
 export const QTA = 1_000_000_000n;
 export const CAP = 1_000_000_000n;
 export const MIGRATION_RENT_BUDGET = 100_000_000n;
+export const LEGACY_MIGRATION_QUOTE = 10n * QTA;
+export const MIGRATION_QUOTE = 100_000n * QTA;
+const legacyCurveSize = 120;
+const curveSize = legacyCurveSize + 8;
 const virtualBase = 2n * CAP;
-const virtualQuote = 10n * QTA;
 const system = SystemProgram.programId;
 const quote = NATIVE_MINT_2022;
 const token = TOKEN_PROGRAM_ID;
@@ -48,9 +51,9 @@ const toKit = ({ programId, keys, data }) => ({
     })),
 });
 
-export const reserveAt = sold => {
+export const reserveAt = (sold, migrationQuote = LEGACY_MIGRATION_QUOTE) => {
     if (sold < 0n || sold > CAP) throw new RangeError('Outside curve range');
-    return (virtualQuote * sold + virtualBase - sold - 1n) / (virtualBase - sold);
+    return (migrationQuote * sold + virtualBase - sold - 1n) / (virtualBase - sold);
 };
 
 export async function connectLaunchpad(config, url = config.rpc) {
@@ -170,7 +173,7 @@ export async function connectLaunchpad(config, url = config.rpc) {
     }
 
     function readCurve(curve, account) {
-        if (!account?.owner.equals(launchpad) || account.data.length !== 120
+        if (!account?.owner.equals(launchpad) || ![legacyCurveSize, curveSize].includes(account.data.length)
             || !account.data.subarray(0, 8).equals(discriminator('account', 'Curve'))) {
             throw new Error('Invalid curve account');
         }
@@ -180,11 +183,15 @@ export async function connectLaunchpad(config, url = config.rpc) {
         const nonce = account.data.readBigUInt64LE(72);
         if (!curve.equals(launchIx(creator, nonce).curve)) throw new Error('Unexpected curve address');
         const sold = account.data.readBigUInt64LE(80);
+        const migrationQuote = account.data.length === legacyCurveSize
+            ? LEGACY_MIGRATION_QUOTE : account.data.readBigUInt64LE(legacyCurveSize);
+        if (migrationQuote === 0n) throw new Error('Invalid curve pricing terms');
         const pool = key(account.data.subarray(88, 120));
         if (!pool.equals(PublicKey.default) && !pool.equals(poolAddresses(mint).pool)) throw new Error('Unexpected pool');
         return {
             curve: curve.toBase58(), creator: creator.toBase58(), mint: mint.toBase58(), nonce: nonce.toString(),
-            sold: sold.toString(), raisedAtoms: reserveAt(sold).toString(), pool: pool.equals(PublicKey.default) ? null : pool.toBase58(),
+            sold: sold.toString(), raisedAtoms: reserveAt(sold, migrationQuote).toString(),
+            migrationTargetAtoms: migrationQuote.toString(), pool: pool.equals(PublicKey.default) ? null : pool.toBase58(),
         };
     }
 
@@ -193,9 +200,12 @@ export async function connectLaunchpad(config, url = config.rpc) {
     }
 
     async function markets() {
-        const accounts = await chain.getProgramAccounts(launchpad, { filters: [{ dataSize: 120 }] });
+        const discriminatorBytes = discriminator('account', 'Curve').toString('base64');
+        const accounts = await chain.getProgramAccounts(launchpad, {
+            filters: [{ memcmp: { offset: 0, bytes: discriminatorBytes, encoding: 'base64' } }],
+        });
         return accounts
-            .filter(({ account }) => account.data.subarray(0, 8).equals(discriminator('account', 'Curve')))
+            .filter(({ account }) => [legacyCurveSize, curveSize].includes(account.data.length))
             .map(({ pubkey, account }) => readCurve(pubkey, account));
     }
 

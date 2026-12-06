@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp, Dice1, Dice2, Dice3, Dice4, Dice5, Dice6,
     Copy, Crosshair, ImagePlus, LockKeyhole, ShieldCheck, Wallet as WalletIcon, X } from 'lucide-react';
 import { PublicKey, SystemProgram } from '@solana/web3.js';
-import { CAP, MIGRATION_RENT_BUDGET, QTA, connectLaunchpad, reserveAt } from '../launchpad-client.mjs';
+import { CAP, LEGACY_MIGRATION_QUOTE, MIGRATION_RENT_BUDGET, QTA, connectLaunchpad, reserveAt } from '../launchpad-client.mjs';
 import { authorize, faucetScope, labelScope } from './proofs.mjs';
 import { Board, identity, stage, TokenMark } from './board.jsx';
 import { Bridge } from './bridge.jsx';
@@ -22,7 +22,6 @@ import './landing-motion.css';
 const TOK = 1_000_000n;
 const diceFaces = [Dice1, Dice2, Dice3, Dice4, Dice5, Dice6];
 const fee = QTA;
-const migrationReserve = reserveAt(CAP);
 const capTokens = Number(CAP / TOK);
 const emptyBalances = { native: 0n, wrapped: 0n, tokens: 0n };
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
@@ -78,8 +77,9 @@ function Modal({ title, children, close }) {
     </dialog>;
 }
 
-function Curve({ sold }) {
+function Curve({ sold, migrationReserve }) {
     const ref = useRef(null);
+    const endPrice = 2 * Number(migrationReserve) / Number(QTA) / capTokens;
     useEffect(() => {
         const canvas = ref.current;
         const draw = () => {
@@ -103,7 +103,7 @@ function Curve({ sold }) {
             for (let i = 0; i <= 3; i++) {
                 const level = top + h * i / 3;
                 ctx.beginPath(); ctx.moveTo(inset, level); ctx.lineTo(width - 20, level); ctx.stroke();
-                ctx.fillText(['0.020','0.015','0.010','0.005'][i], 0, level + 3);
+                ctx.fillText(priceText.format(endPrice * (1 - i / 4)), 0, level + 3);
             }
             for (let i = 0; i <= 4; i++) {
                 const point = x(i / 4);
@@ -135,11 +135,11 @@ function Curve({ sold }) {
         observer.observe(canvas);
         draw();
         return () => observer.disconnect();
-    }, [sold]);
-    return <canvas ref={ref} className="chart" role="img" aria-label={`Bonding curve from 0.005 to 0.02 QTA per token. Raydium migration becomes available at ${format(CAP, TOK)} tokens sold. ${format(sold, TOK)} sold so far.`}/>;
+    }, [sold, endPrice]);
+    return <canvas ref={ref} className="chart" role="img" aria-label={`Bonding curve from ${priceText.format(endPrice / 4)} to ${priceText.format(endPrice)} QTA per token. Raydium migration becomes available at ${format(CAP, TOK)} tokens sold and ${format(migrationReserve)} QTA reserved. ${format(sold, TOK)} sold so far.`}/>;
 }
 
-function MigrationTrack({ market, sold, percent }) {
+function MigrationTrack({ market, sold, percent, migrationReserve }) {
     return <div className="migration-track">
         <div><span>Raydium migration</span><strong>{market.pool ? 'Migrated' : sold === CAP ? 'Ready to migrate' : `${fmt.format(percent)}% filled`}</strong></div>
         <progress aria-label="Raydium migration progress" value={sold.toString()} max={CAP.toString()}/>
@@ -381,7 +381,7 @@ function LaunchCoinForm({ board, back, submit, busy, ready, pending, warning }) 
     </section>;
 }
 
-function quoteFor(market, pool, side, input) {
+function quoteFor(market, pool, side, input, migrationReserve) {
     if (!market || !input || BigInt(market.sold) === CAP && !market.pool) return null;
     try {
         const sold = BigInt(market.sold);
@@ -396,11 +396,11 @@ function quoteFor(market, pool, side, input) {
             return { amount, pay: amount, get: receive, limit: receive * 99n / 100n, fee: tradeFee, outputUnit: side === 'buy' ? TOK : QTA, inputUnit: side === 'buy' ? QTA : TOK };
         }
         if (side === 'buy') {
-            return { ...buyForBudget(sold, atoms(input, 9), fee), inputUnit: QTA, outputUnit: TOK };
+            return { ...buyForBudget(sold, atoms(input, 9), fee, migrationReserve), inputUnit: QTA, outputUnit: TOK };
         }
         const amount = atoms(input, 6);
         if (amount > sold) return { amount, error: 'This amount exceeds the available curve inventory.' };
-        const payout = reserveAt(sold) - reserveAt(sold - amount);
+        const payout = reserveAt(sold, migrationReserve) - reserveAt(sold - amount, migrationReserve);
         return { amount, pay: amount, get: payout, limit: payout * 99n / 100n, inputUnit: TOK, outputUnit: QTA };
     } catch (error) {
         return { error: error.message };
@@ -446,8 +446,9 @@ function App() {
     const chartMode = selectedChart ?? (market?.pool ? 'price' : 'curve');
     const label = identity(market);
     const sold = BigInt(market?.sold ?? 0n);
+    const migrationReserve = BigInt(market?.migrationTargetAtoms ?? LEGACY_MIGRATION_QUOTE);
     const percent = Number(sold * 1000n / CAP) / 10;
-    const quote = quoteFor(market, pool, side, input);
+    const quote = quoteFor(market, pool, side, input, migrationReserve);
     const nativeRequired = quote && !quote.error ? market.pool
         ? side === 'buy' ? quote.pay : 0n
         : fee + (side === 'buy' ? quote.limit : 0n) : 0n;
@@ -746,9 +747,9 @@ function App() {
                         <button type="button" aria-pressed={chartMode === 'price'} onClick={() => setChartMode('price')}>Trade price</button>
                         <button type="button" aria-pressed={chartMode === 'curve'} onClick={() => setChartMode('curve')}>Bonding curve</button>
                     </div><span className="mono">QTA / token</span></div>
-                    {chartMode === 'curve' ? <Curve sold={sold}/> : historyData?.rows?.length ? <Prices trades={historyData.rows}/> :
+                    {chartMode === 'curve' ? <Curve sold={sold} migrationReserve={migrationReserve}/> : historyData?.rows?.length ? <Prices trades={historyData.rows}/> :
                         <div className="chart chart-empty"><Activity size={21}/><p>{historyData?.error ? 'Trade prices are temporarily unavailable.' : historyData?.rows ? 'The first trade will set the price here.' : 'Loading trade prices…'}</p></div>}
-                    <MigrationTrack market={market} sold={sold} percent={percent}/>
+                    <MigrationTrack market={market} sold={sold} percent={percent} migrationReserve={migrationReserve}/>
                 </section>
                 <section className="panel order-panel" aria-label="Trade">
                     <form onSubmit={startReview}>
@@ -767,7 +768,7 @@ function App() {
                                     : (side === 'sell' ? ['1', '5', '10'] : market.pool ? ['0.1', '0.5', '1'] : ['1.1', '2', '5']).map(amount =>
                                         <button key={amount} type="button" disabled={busy} onClick={() => setInput(amount)}>{amount} {amountUnit}</button>)}
                                 {side === 'buy' && !market.pool && <button type="button" disabled={busy} title="Set the budget to buy all remaining curve tokens"
-                                    onClick={() => setInput(inputAmount(budgetToFinishCurve(sold, fee)))}>Remaining</button>}
+                                    onClick={() => setInput(inputAmount(budgetToFinishCurve(sold, fee, migrationReserve)))}>Remaining</button>}
                             </div>
                             <div className="quote-lines">
                                 <div><span>Estimated receive</span><b>{validQuote ? `${exact(validQuote.get, validQuote.outputUnit)} ${receiveUnit}` : '—'}</b></div>
@@ -781,7 +782,7 @@ function App() {
                         {migrationError && <div className="error small" role="status">{migrationError}</div>}
                         {curveComplete ? <button className="primary order-submit" type="button" disabled={busy || Boolean(wallet && (!balanceReady || migrationError))} onClick={() => {
                             if (pendingReview) { showPending(); return; }
-                            if (requireWallet()) setReview({ title: 'Graduate to Raydium', rows: [['Market', display], ['Starting liquidity', '500 tokens + 10 QTA'],
+                            if (requireWallet()) setReview({ title: 'Graduate to Raydium', rows: [['Market', display], ['Starting liquidity', `500 tokens + ${format(migrationReserve)} QTA`],
                                 ['Launchpad fee', '1 QTA'], ['Account rent budget', `${exact(MIGRATION_RENT_BUDGET)} QTA`]], instructions: app.migrateIxs(key(wallet.address), key(market.curve)) });
                         }}>Migrate to Raydium <ArrowUpRight size={17}/></button> : <button className={`primary order-submit ${side === 'sell' ? 'sell' : ''}`} type={wallet ? 'submit' : 'button'} disabled={busy || Boolean(wallet && (!quote || tradeError || !balanceReady))} onClick={wallet ? undefined : () => requireWallet()}>{wallet ? 'Review trade' : walletTitle}<ArrowRight size={17}/></button>}
                     </form>

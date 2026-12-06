@@ -25,10 +25,13 @@ const NATIVE_MINT: Pubkey = pubkey!("9pan9bMn5HatX4EJdBwg9VgCa7Uz5HL8N1m5D3NdXej
 const DECIMALS: u8 = 6;
 const SELL_LIMIT: u64 = 1_000_000_000;
 const VIRTUAL_BASE: u64 = 2 * SELL_LIMIT;
-// At the cap, 10 QTA / 500 tokens matches the last marginal curve price.
+// The final marginal price equals the quote reserve divided by these 500 tokens.
 const MIGRATION_BASE: u64 = SELL_LIMIT / 2;
 const SUPPLY: u64 = SELL_LIMIT + MIGRATION_BASE;
-const VIRTUAL_QUOTE: u64 = 10_000_000_000;
+const LEGACY_MIGRATION_QUOTE: u64 = 10_000_000_000;
+const MIGRATION_QUOTE: u64 = 100_000_000_000_000;
+const LEGACY_CURVE_SPACE: usize = 8 + Curve::INIT_SPACE;
+const CURVE_SPACE: usize = LEGACY_CURVE_SPACE + size_of::<u64>();
 const ACTION_FEE: u64 = 1_000_000_000;
 const MIGRATION_RENT_BUDGET: u64 = 100_000_000;
 const AMM_INITIALIZE: [u8; 8] = [175, 175, 109, 31, 13, 152, 155, 237];
@@ -53,6 +56,9 @@ pub mod quantana_launchpad {
         curve.creator = accounts.user.key();
         curve.mint = accounts.mint.key();
         curve.nonce = nonce;
+        // Append immutable pricing terms while keeping the legacy Anchor account prefix readable.
+        curve.to_account_info().try_borrow_mut_data()?[LEGACY_CURVE_SPACE..CURVE_SPACE]
+            .copy_from_slice(&MIGRATION_QUOTE.to_le_bytes());
         let creator = curve.creator;
         let nonce_bytes = nonce.to_le_bytes();
         let bump = [ctx.bumps.curve];
@@ -95,7 +101,8 @@ pub mod quantana_launchpad {
             .checked_add(amount)
             .ok_or(LaunchError::Arithmetic)?;
         require!(sold <= SELL_LIMIT, LaunchError::TradeSize);
-        let cost = reserve(sold)? - reserve(accounts.curve.sold)?;
+        let target = migration_target(&accounts.curve)?;
+        let cost = reserve(sold, target)? - reserve(accounts.curve.sold, target)?;
         require!(cost <= max_quote, LaunchError::Slippage);
         charge_fee(
             accounts.system_program.key(),
@@ -138,7 +145,8 @@ pub mod quantana_launchpad {
             .sold
             .checked_sub(amount)
             .ok_or(LaunchError::TradeSize)?;
-        let payout = reserve(accounts.curve.sold)? - reserve(sold)?;
+        let target = migration_target(&accounts.curve)?;
+        let payout = reserve(accounts.curve.sold, target)? - reserve(sold, target)?;
         require!(payout >= min_quote, LaunchError::Slippage);
         charge_fee(
             accounts.system_program.key(),
@@ -178,6 +186,7 @@ pub mod quantana_launchpad {
             accounts.curve.sold == SELL_LIMIT && accounts.curve.pool == Pubkey::default(),
             LaunchError::NotGraduating
         );
+        let quote = reserve(SELL_LIMIT, migration_target(&accounts.curve)?)?;
         let curve = accounts.curve.key();
         let mint = accounts.mint.key();
         let vault_bump = [ctx.bumps.vault];
@@ -197,7 +206,6 @@ pub mod quantana_launchpad {
             MIGRATION_RENT_BUDGET,
             &[],
         )?;
-        let quote = reserve(SELL_LIMIT)?;
         move_qta(
             system,
             accounts.vault.to_account_info(),
@@ -275,10 +283,27 @@ fn ensure_trading(curve: &Curve, amount: u64) -> Result<()> {
     Ok(())
 }
 
-fn reserve(sold: u64) -> Result<u64> {
+fn migration_target(curve: &Account<Curve>) -> Result<u64> {
+    let account = curve.to_account_info();
+    let data = account.try_borrow_data()?;
+    match data.len() {
+        LEGACY_CURVE_SPACE => Ok(LEGACY_MIGRATION_QUOTE),
+        CURVE_SPACE => {
+            let bytes = data[LEGACY_CURVE_SPACE..]
+                .try_into()
+                .map_err(|_| error!(LaunchError::InvalidCurveTerms))?;
+            let target = u64::from_le_bytes(bytes);
+            require!(target > 0, LaunchError::InvalidCurveTerms);
+            Ok(target)
+        }
+        _ => err!(LaunchError::InvalidCurveTerms),
+    }
+}
+
+fn reserve(sold: u64, target: u64) -> Result<u64> {
     // A single cumulative price makes buy/sell round trips symmetric in integer atoms.
     require!(sold <= SELL_LIMIT, LaunchError::TradeSize);
-    let quote = u128::from(VIRTUAL_QUOTE) * u128::from(sold);
+    let quote = u128::from(target) * u128::from(sold);
     let base = u128::from(
         VIRTUAL_BASE
             .checked_sub(sold)
@@ -369,7 +394,7 @@ pub struct Launch<'info> {
     pub user: Signer<'info>,
     #[account(mut, address = TREASURY)]
     pub treasury: SystemAccount<'info>,
-    #[account(init, payer = user, space = 8 + Curve::INIT_SPACE, seeds = [b"curve", user.key().as_ref(), &nonce.to_le_bytes()], bump)]
+    #[account(init, payer = user, space = CURVE_SPACE, seeds = [b"curve", user.key().as_ref(), &nonce.to_le_bytes()], bump)]
     pub curve: Box<Account<'info, Curve>>,
     #[account(init, payer = user, seeds = [b"mint", curve.key().as_ref()], bump, mint::decimals = DECIMALS, mint::authority = curve)]
     pub mint: Box<Account<'info, Mint>>,
@@ -477,4 +502,6 @@ pub enum LaunchError {
     NotGraduating,
     #[msg("Arithmetic overflow")]
     Arithmetic,
+    #[msg("Invalid bonding curve pricing terms")]
+    InvalidCurveTerms,
 }

@@ -6,10 +6,13 @@ import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from '@sol
 import { getAccount, getAssociatedTokenAddressSync, getMint, NATIVE_MINT_2022, TOKEN_2022_PROGRAM_ID } from '@solana/spl-token';
 import { Rpc, Wallet } from './dist/sdk.js';
 import { CAP, QTA, connect, loadWallet, reserveAt } from './launchpad.mjs';
+import { MIGRATION_QUOTE } from './launchpad-client.mjs';
 
 const [state, cluster] = process.argv.slice(2);
 const app = await connect();
 const { chain, rpc } = app;
+const target = BigInt(process.env.QTA_VERIFY_MIGRATION_TARGET_ATOMS ?? MIGRATION_QUOTE);
+const reserve = sold => reserveAt(sold, target);
 const report = { config: app.config, transactions: {}, checks: [] };
 const { transactions, checks } = report;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -25,10 +28,14 @@ try {
 }
 const user = new PublicKey(wallet.address);
 const balance = BigInt(await chain.getBalance(user));
-if (balance < 18n * QTA) {
+const verificationBudget = target + target / 40n + 8n * QTA;
+if (balance < verificationBudget) {
     const funder = await loadWallet(join(cluster, 'payer.json'));
+    const topUp = verificationBudget - balance;
+    assert.ok(BigInt(await chain.getBalance(new PublicKey(funder.address))) > topUp,
+        'Use an isolated verification ledger funded for the full migration target');
     transactions.funding = await app.send(funder, [SystemProgram.transfer({
-        fromPubkey: new PublicKey(funder.address), toPubkey: user, lamports: 18n * QTA - balance,
+        fromPubkey: new PublicKey(funder.address), toPubkey: user, lamports: topUp,
     })]);
 }
 
@@ -54,6 +61,7 @@ assert.ok(rejected.err && rejected.logs.some(line => line.includes('FalconRequir
 checks.push('ed25519-rejected-by-launchpad');
 
 transactions.launch = await app.send(wallet, [launch.instruction]);
+assert.equal((await app.status(curve)).migrationTargetAtoms, target.toString());
 const newMint = await getMint(chain, mint);
 assert.equal(newMint.mintAuthority, null);
 assert.equal(newMint.freezeAuthority, null);
@@ -66,23 +74,23 @@ checks.push('fixed-supply-and-early-migration-rejected');
 
 await assert.rejects(app.send(wallet, app.tradeIxs(user, curve, 'buy', CAP / 2n, 0n)), /Slippage/);
 let sold = CAP / 2n;
-transactions.buy = await app.send(wallet, app.tradeIxs(user, curve, 'buy', sold, reserveAt(sold)));
+transactions.buy = await app.send(wallet, app.tradeIxs(user, curve, 'buy', sold, reserve(sold)));
 assert.equal((await getAccount(chain, holding)).amount, sold);
-assert.equal(BigInt(await chain.getBalance(vault)), rent + reserveAt(sold));
+assert.equal(BigInt(await chain.getBalance(vault)), rent + reserve(sold));
 const sellAmount = CAP / 10n;
-transactions.sell = await app.send(wallet, app.tradeIxs(user, curve, 'sell', sellAmount, reserveAt(sold) - reserveAt(sold - sellAmount)));
+transactions.sell = await app.send(wallet, app.tradeIxs(user, curve, 'sell', sellAmount, reserve(sold) - reserve(sold - sellAmount)));
 sold -= sellAmount;
 assert.equal((await getAccount(chain, holding)).amount, sold);
-assert.equal(BigInt(await chain.getBalance(vault)), rent + reserveAt(sold));
+assert.equal(BigInt(await chain.getBalance(vault)), rent + reserve(sold));
 checks.push('buy-sell-curve-reserves-and-slippage');
 
-transactions.fill = await app.send(wallet, app.tradeIxs(user, curve, 'buy', CAP - sold, reserveAt(CAP) - reserveAt(sold)));
-assert.equal((await app.status(curve)).raisedAtoms, (10n * QTA).toString());
-assert.equal(BigInt(await chain.getBalance(vault)), rent + 10n * QTA);
+transactions.fill = await app.send(wallet, app.tradeIxs(user, curve, 'buy', CAP - sold, reserve(CAP) - reserve(sold)));
+assert.equal((await app.status(curve)).raisedAtoms, target.toString());
+assert.equal(BigInt(await chain.getBalance(vault)), rent + target);
 transactions.migrate = await app.send(wallet, app.migrateIxs(user, curve));
 assert.equal((await app.status(curve)).pool, pool.toBase58());
 assert.equal((await getAccount(chain, baseVault)).amount, CAP / 2n);
-assert.equal((await getAccount(chain, quoteVault, 'confirmed', TOKEN_2022_PROGRAM_ID)).amount, 10n * QTA);
+assert.equal((await getAccount(chain, quoteVault, 'confirmed', TOKEN_2022_PROGRAM_ID)).amount, target);
 assert.equal((await getMint(chain, lpMint)).supply, 0n);
 assert.equal(BigInt(await chain.getBalance(admin)) - treasuryBefore, 5n * QTA);
 await assert.rejects(app.send(wallet, app.migrateIxs(user, curve)), /NotGraduating/);
@@ -90,12 +98,12 @@ await assert.rejects(app.send(wallet, app.tradeIxs(user, curve, 'sell', 1n, 0n))
 checks.push('atomic-raydium-migration-lp-burn-no-repeat-and-one-qta-per-action');
 
 await pause(2200);
-transactions.swapBuy = await app.send(wallet, app.swapIxs(user, mint, 'buy', QTA / 4n, 10_000_000n));
+transactions.swapBuy = await app.send(wallet, app.swapIxs(user, mint, 'buy', target / 40n, 10_000_000n));
 const afterBuy = (await getAccount(chain, holding)).amount;
 assert.ok(afterBuy >= CAP + 10_000_000n);
-transactions.swapSell = await app.send(wallet, app.swapIxs(user, mint, 'sell', 10_000_000n, QTA / 10n));
+transactions.swapSell = await app.send(wallet, app.swapIxs(user, mint, 'sell', 10_000_000n, target / 100n));
 assert.equal((await getAccount(chain, holding)).amount, afterBuy - 10_000_000n);
-assert.ok((await getAccount(chain, quoteHolding, 'confirmed', TOKEN_2022_PROGRAM_ID)).amount >= QTA / 10n);
+assert.ok((await getAccount(chain, quoteHolding, 'confirmed', TOKEN_2022_PROGRAM_ID)).amount >= target / 100n);
 checks.push('raydium-wrapped-qta-swaps-both-directions');
 const beforeUnwrap = await chain.getBalance(user);
 const wrappedLamports = await chain.getBalance(quoteHolding);
