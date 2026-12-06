@@ -319,8 +319,8 @@ nav > .bracket { display: inline-flex; }
 .bridge-form { display: grid; gap: 10px; }
 .bridge-asset { padding: 10px; border: 1px solid var(--stroke); border-radius: 5px; background: var(--raised); min-width: 0; }
 .bridge-asset-header { display: flex; align-items: center; gap: 9px; margin-bottom: 9px; }
-.bridge-asset-icon { display: block; padding: 5px; border: 1px solid #51404e; border-radius: 4px; color: var(--signal); }
-.bridge-asset-icon.solana { color: var(--signal); border-color: #51404e; }
+.bridge-asset-icon { display: block; flex: none; padding: 5px; border: 1px solid #51404e; border-radius: 4px; color: var(--signal); }
+.bridge-asset-icon.quantana { padding: 2px; object-fit: contain; }
 .bridge-asset-header span { display: block; font-size: 11px; }
 .bridge-asset-header strong { font: 700 14px var(--mono); }
 .bridge-input, .bridge-output { display: block; border: 1px solid var(--stroke); border-radius: 4px; background: var(--raised); padding: 7px 9px; }

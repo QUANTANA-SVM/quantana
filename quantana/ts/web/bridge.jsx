@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowDownUp, ArrowRight, Check, Copy, Crosshair, Layers3, ShieldCheck } from 'lucide-react';
+import { ArrowDownUp, ArrowRight, Check, Copy, Layers3, ShieldCheck } from 'lucide-react';
 import { Buffer } from 'buffer';
 import { PublicKey } from '@solana/web3.js';
 import { BRIDGE_CAP, BRIDGE_DECIMALS, QTA_RATIO } from '../bridge-instructions.mjs';
 import { addressDepositScope, authorize, bridgeOrderId, bridgeScope } from './proofs.mjs';
 import { bridgeDepositInstructions } from './bridge-deposit.mjs';
+import quantanaLogo from './quantana-logo.webp';
 
 const TOKEN = 10n ** BigInt(BRIDGE_DECIMALS);
 const networkName = { solana: 'Solana localnet', quantana: 'Quantana Mainnet' };
@@ -37,9 +38,12 @@ function CopyValue({ value, label }) {
 }
 
 function NetworkAsset({ network, address, title, addressDeposit, children }) {
-    const Icon = network === 'solana' ? Layers3 : Crosshair;
     return <div className="bridge-asset">
-        <div className="bridge-asset-header"><Icon className={`bridge-asset-icon ${network}`} size={30}/><div><span className="muted">{title} · {networkName[network]}</span><strong>{assetName[network]}</strong></div></div>
+        <div className="bridge-asset-header">
+            {network === 'solana' ? <Layers3 className="bridge-asset-icon" size={30} aria-hidden="true"/>
+                : <img className="bridge-asset-icon quantana" src={quantanaLogo} width="30" height="30" alt=""/>}
+            <div><span className="muted">{title} · {networkName[network]}</span><strong>{assetName[network]}</strong></div>
+        </div>
         {children}
         {(!addressDeposit || network === 'quantana') && <div className="bridge-asset-wallet"><span>{network === 'solana' ? 'Local demo wallet' : 'Falcon wallet'}</span>{address ? <CopyValue key={address} value={address} label={`${network} wallet`}/> : <span>Wallet locked</span>}</div>}
     </div>;
