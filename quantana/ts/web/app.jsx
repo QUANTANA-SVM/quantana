@@ -737,7 +737,11 @@ function App() {
                 <a href={links.explorer}>Explorer</a>
                 <a aria-current={!route.home && !route.bridge ? 'page' : undefined} href={links.launchpad} onClick={follow}>Launchpad</a>
                 <a aria-current={route.bridge ? 'page' : undefined} href={links.bridge} onClick={follow}>Bridge</a>
-                {route.home && <a href="https://x.com/quantanatech?s=11" target="_blank" rel="noopener noreferrer" aria-label="Quantana on X">X</a>}
+                {route.home && <a className="x-link" href="https://x.com/quantanatech?s=11" target="_blank" rel="noopener noreferrer" aria-label="Quantana on X">
+                    <svg width="18" height="18" viewBox="0 0 1200 1227" aria-hidden="true">
+                        <path fill="white" d="M714.163 519.284L1160.89 0H1055.03L667.137 450.887L357.328 0H0L468.492 681.821L0 1226.37H105.866L515.491 750.218L842.672 1226.37H1200L714.137 519.284H714.163ZM569.165 687.828L521.697 619.934L144.011 79.6944H306.615L611.412 515.685L658.88 583.579L1055.08 1150.3H892.476L569.165 687.854V687.828Z"/>
+                    </svg>
+                </a>}
                 <button type="button" aria-label="Send QUANTANA" onClick={() => { if (requireWallet('send')) { setWarning(''); setModal('send'); } }}>Send</button>
             </nav>
             <div className="top-actions"><button type="button" className="wallet-button" disabled={!config} onClick={() => { setWalletNext(null); setModal('wallet'); }}><WalletIcon size={15}/>{walletTitle}</button></div>

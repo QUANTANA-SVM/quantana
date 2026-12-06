@@ -376,6 +376,7 @@ nav > .bracket { display: inline-flex; }
 .topbar nav { margin-left: auto; gap: 30px; }
 .topbar nav > * { align-content: center; font: 450 14px/1 'Inter Variable', Inter, sans-serif; white-space: nowrap; }
 .topbar nav > [aria-current=page] { color: #fff5ee; }
+.topbar nav > .x-link { min-width: 24px; }
 .top-actions { margin-left: 0; }
 .primary, .wallet-button, .create-link {
     color: var(--signal-ink); background: var(--signal); border: 1px solid #ffffff70;
