@@ -17,15 +17,46 @@ fi
 
 node --input-type=module <<'JS'
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 const config = 'next.config.mjs';
 const cluster = 'app/entities/cluster/lib/cluster.ts';
+const programs = 'app/utils/programs.ts';
+const layout = 'app/layout.tsx';
 const upstream = file => execFileSync('git', ['show', `HEAD:${file}`], { encoding: 'utf8' });
-writeFileSync(config, upstream(config).replace('const nextConfig = {', "const nextConfig = {\n    basePath: '/explorer',\n    experimental: { cpus: 2 },"));
+writeFileSync(config, upstream(config)
+    .replace('const nextConfig = {', "const nextConfig = {\n    basePath: '/explorer',\n    experimental: { cpus: 2 },")
+    .replace("process.env.NODE_ENV === 'production' ? '.next' : '.next-dev'", "process.env.QTA_EXPLORER_DIST_DIR || (process.env.NODE_ENV === 'production' ? '.next' : '.next-dev')"));
 writeFileSync(cluster, upstream(cluster)
     .replace('export const CLUSTERS = [Cluster.Mainnet, Cluster.Testnet, Cluster.Devnet, Cluster.Custom];', 'export const CLUSTERS: Cluster[] = [Cluster.Testnet];')
     .replace("return 'Testnet';", "return 'Quantana Testnet';")
     .replace('export const DEFAULT_CLUSTER = Cluster.Mainnet;', 'export const DEFAULT_CLUSTER = Cluster.Testnet;'));
+writeFileSync(programs, upstream(programs).replace(
+    'export const PROGRAM_INFO_BY_ID: { [address: string]: ProgramInfo } = {',
+    `export const PROGRAM_INFO_BY_ID: { [address: string]: ProgramInfo } = {
+    '37TdofTMe74PjN2oqd1oUTh1uYc48pcRN4H9S8fnSLum': {
+        deployments: [Cluster.Testnet],
+        name: 'Falcon-512 Authorization',
+    },`,
+));
+writeFileSync(layout, upstream(layout)
+    .replace('Inspect transactions, accounts, blocks, and more on the Solana blockchain', 'Explore blocks, accounts, and Falcon transactions on the Quantana testnet')
+    .replace('Explorer | Solana', 'Quantana Explorer')
+    .replace('href="/apple-touch-icon.png"', 'href="/explorer/apple-touch-icon.png"')
+    .replace(/href="\/favicon/g, 'href="/explorer/favicon')
+    .replace("import { CookieConsent } from '@/app/features/cookie';\n", '')
+    .replace('                <CookieConsent />\n', ''));
+writeFileSync('app/@analytics/default.tsx', 'export default function Analytics() { return null; }\n');
+
+const viewFiles = execFileSync('git', ['ls-files', '-z', 'app'], { encoding: 'utf8' }).split('\0');
+for (const file of viewFiles) {
+    if (!file.endsWith('.tsx') || /\/__|\.stories\.|\.test\./.test(file)) continue;
+    const source = readFileSync(file, 'utf8');
+    const updated = source.replaceAll('(SOL)', '(QTA)')
+        .replaceAll('SOL balance', 'QTA balance')
+        .replaceAll('◎{', 'QTA {')
+        .replaceAll('> SOL<', '> QTA<');
+    if (updated !== source) writeFileSync(file, updated);
+}
 JS
 
 export NEXT_PUBLIC_TESTNET_RPC_URL="$public_origin/explorer-rpc"
