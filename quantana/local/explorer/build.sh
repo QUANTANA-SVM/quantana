@@ -31,10 +31,9 @@ JS
 export NEXT_PUBLIC_TESTNET_RPC_URL="$public_origin/explorer-rpc"
 export TESTNET_RPC_URL=http://127.0.0.1:4173/explorer-rpc
 export SEO_DISALLOW_BOTS=true NEXT_TELEMETRY_DISABLED=1
-if command -v corepack >/dev/null; then
-    corepack pnpm install --frozen-lockfile
-    corepack pnpm build
+if command -v pnpm >/dev/null; then
+    pnpm install --frozen-lockfile
+    pnpm build
 else
-    npx --yes pnpm@10.17.1 install --frozen-lockfile
-    npx --yes pnpm@10.17.1 build
+    npx --yes --package=pnpm@10.17.1 -- sh -c 'pnpm install --frozen-lockfile && pnpm build'
 fi

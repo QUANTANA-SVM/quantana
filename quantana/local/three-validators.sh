@@ -92,12 +92,12 @@ fi
 
 gossip=$((18200 + 100 * node))
 rpc=$((28897 + 2 * node))
-set --
+shift 2
 if [[ $node == 1 ]]; then
     # Keep one full 12,288-transaction load run eligible for retries while finality lags.
-    set -- --rpc-send-transaction-retry-pool-max-size "${QTA_RPC_RETRY_POOL_SIZE:-16384}"
+    set -- --rpc-send-transaction-retry-pool-max-size "${QTA_RPC_RETRY_POOL_SIZE:-16384}" "$@"
 else
-    set -- --entrypoint 127.0.0.1:18300
+    set -- --entrypoint 127.0.0.1:18300 "$@"
 fi
 snapshots=(--no-snapshots)
 if [[ -n ${QTA_SNAPSHOT_INTERVAL_SLOTS:-} ]]; then

@@ -9,7 +9,7 @@ Environment=TESTNET_RPC_URL=http://127.0.0.1:4173/explorer-rpc
 Environment=SEO_DISALLOW_BOTS=true
 Environment=NEXT_TELEMETRY_DISABLED=1
 Environment=NODE_ENV=production
-ExecStart=/usr/local/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 4174
+ExecStart=/opt/quantana-explorer-runtime/node_modules/.bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 4174
 Restart=on-failure
 RestartSec=4
 NoNewPrivileges=true

@@ -59,8 +59,8 @@ export function NetworkLanding({ follow }) {
     return <>
         <section className="network-hero" aria-labelledby="network-title">
             <div className="network-hero-copy">
-                <h1 id="network-title">Post-quantum signatures.<br/>Solana-compatible runtime.</h1>
-                <p>Quantana is an experimental SVM network with Falcon‑512 wallets, a native QTA coin, and a public testnet.</p>
+                <h1 id="network-title">Post-quantum.<br/>Built on SVM.</h1>
+                <p>Quantana is a Solana-compatible testnet with Falcon‑512 wallets and a native QTA coin.</p>
             </div>
             <div className="network-hero-actions">
                 <div className="hero-buttons">
@@ -80,7 +80,7 @@ export function NetworkLanding({ follow }) {
                     <Metric label="Finalized slot" value={number(snapshot?.slot)} detail={`Block height ${number(snapshot?.height)}`}/>
                     <Metric label="User TPS" value={number(userTps, decimals)} detail={seconds ? `${seconds}s sample · excludes votes` : 'Waiting for performance samples'}/>
                     <Metric label="Current validators" value={number(snapshot?.activeValidators)} detail={`${number(snapshot?.validators)} total vote accounts`}/>
-                    <Metric label="Average slot time" value={slotCount ? `${number(seconds * 1000 / slotCount)} ms` : '—'} detail="From recent performance samples"/>
+                    <Metric label="Average slot time" value={slotCount ? `${number(Math.round(seconds * 1000 / slotCount))} ms` : '—'} detail="From recent performance samples"/>
                 </dl>
                 <div className="network-blocks">
                     <div className="network-blocks-head"><h3>Latest finalized blocks</h3><a href={explorer}>Open explorer <ArrowUpRight size={15}/></a></div>
@@ -104,7 +104,7 @@ export function NetworkLanding({ follow }) {
                     }}><Copy size={14}/></button>}{copied && <span role="status">Copied</span>}</dd></div>
                 </dl>
             </section>
-            <footer className="network-footer"><a href="/" onClick={follow}>Quantana</a><p className="mono">Experimental testnet <span aria-hidden="true">|</span> QTA has no market value</p><a href="/bridge" onClick={follow}>Bridge <ArrowRight size={14}/></a></footer>
+            <footer className="network-footer"><a href="/" onClick={follow}>Quantana</a><p className="mono">Experimental testnet <span aria-hidden="true">|</span> QTA has no market value</p><a href="/bridge" onClick={follow}>Test bridge <ArrowRight size={14}/></a></footer>
         </div>
     </>;
 }
