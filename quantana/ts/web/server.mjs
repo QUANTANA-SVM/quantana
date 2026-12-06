@@ -22,6 +22,14 @@ const programs = await app.chain.getMultipleAccountsInfo([launchpad, raydium].ma
 if (!programs.every(program => program?.executable)) throw new Error('Launchpad or Raydium program is unavailable');
 const port = Number(process.env.QTA_WEB_PORT ?? 4173);
 const origin = `http://127.0.0.1:${port}`;
+const originsByHost = new Map([[new URL(origin).host, origin]]);
+if (process.env.QTA_WEB_PUBLIC_ORIGIN) {
+    const publicUrl = new URL(process.env.QTA_WEB_PUBLIC_ORIGIN);
+    if (publicUrl.protocol !== 'https:' || publicUrl.origin !== process.env.QTA_WEB_PUBLIC_ORIGIN) {
+        throw new Error('QTA_WEB_PUBLIC_ORIGIN must be an HTTPS origin without a path.');
+    }
+    originsByHost.set(publicUrl.host, publicUrl.origin);
+}
 const www = fileURLToPath(new URL('../dist/web/', import.meta.url));
 const drip = 5_000_000_000n;
 const media = join(state, 'media');
@@ -128,10 +136,11 @@ createServer(async (req, res) => {
     res.setHeader('referrer-policy', 'no-referrer');
     res.setHeader('cache-control', 'no-store');
     try {
-        if (req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin)) {
-            throw new RequestError(403, 'Use the local Quantana address.');
+        const requestOrigin = originsByHost.get(req.headers.host);
+        if (!requestOrigin || (req.headers.origin && req.headers.origin !== requestOrigin)) {
+            throw new RequestError(403, 'Use a configured Quantana address.');
         }
-        const { pathname, searchParams } = new URL(req.url, origin);
+        const { pathname, searchParams } = new URL(req.url, requestOrigin);
         if (req.method === 'GET' && pathname === '/api/config') {
             return sendJson(res, 200, { genesis, launchpad, raydium, admin, fee, faucet: Boolean(faucet), drip: drip.toString() });
         }

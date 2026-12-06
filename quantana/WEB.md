@@ -1,6 +1,6 @@
 # Quantana Coin Board
 
-Open `http://127.0.0.1:4173/` on the computer running Quantana. The board shows live coins with artwork, a King of the Hill section for the active curve with the most QTA raised, search, and market-stage filters. The board also opens at `/board`. To launch a coin, use `/create`. Coin pages retain their `/?market=<curve address>` links.
+Open `http://127.0.0.1:4173/` on the computer running Quantana, or open [the hosted testnet](https://144.31.103.70:8443/) directly. The board shows live coins with artwork, a King of the Hill section for the active curve with the most QTA raised, search, and market-stage filters. The board also opens at `/board`. To launch a coin, use `/create`. Coin pages retain their `/?market=<curve address>` links.
 
 The compact board, chart beside the order form, and single-column creation page use the August 13, 2024 captures as layout references. Quantana uses its own English interface, artwork, RPC integration, and Falcon wallet. [Archived board](https://web.archive.org/web/20240813020029/https://pump.fun/board) · [Archived creation page](https://web.archive.org/web/20240813024212/https://pump.fun/create) · [2024 coin-page screenshot (p. 47)](https://www.beosin.com/resources/2024_Global_Web3_Security_Report%2C_AML_Analysis_%26_Crypto_Regulatory_Landscape.pdf#page=47)
 
@@ -18,6 +18,8 @@ npm run web:start --prefix quantana/ts
 
 The server reads `quantana-state/launchpad/config.json`, verifies the RPC genesis and the launchpad and Raydium programs, and forwards a restricted set of RPC methods. Set `QTA_LAUNCHPAD_CONFIG` to choose another deployment and `QTA_WEB_PORT` to choose another port. The ledger stores coin state. The server stores creator-signed coin details, uploaded images, and faucet claims in `quantana-state/web` by default, configurable via `QTA_WEB_STATE`.
 
+For HTTPS access through a reverse proxy, set `QTA_WEB_PUBLIC_ORIGIN` to the exact browser origin, including its port. The proxy must preserve the request's Host header. See the [IP deployment configuration](local/nginx/quantana-ip.conf). Quantana and Solana RPC listeners stay private. The site's restricted RPC proxy and the test bridge are served from the same HTTPS origin.
+
 The **Get 5 QTA** button uses a separate funded Falcon wallet named `faucet.json` in that directory. The faucet issues one grant per wallet address while funds last.
 If the browser misses the faucet response, use the same button to check the original grant. The server persists the signed transfer before submission.
 
@@ -34,6 +36,8 @@ The sample artwork in [coin-art](ts/web/coin-art) was generated with the built-i
 ## Browser wallet
 
 Use **Create wallet** to create and encrypt a Falcon‑512 wallet on this device. **Download backup** exports the encrypted wallet. Restore it in another browser with **Restore from file** and the same password. Wallet keys are encrypted with AES‑256‑GCM using a key derived through PBKDF2‑SHA‑256. The browser signs transactions locally and submits the signed bytes to RPC.
+
+The public IP and loopback are separate browser origins. To use the same Falcon address on the public IP, export the encrypted backup from the loopback site and restore it from the HTTPS site.
 
 If a reviewed transaction loses its response, use **Check pending transaction** in the same tab. It checks the signature and can resend the same bytes. Once the network reports an expired blockhash or a failed transaction, review the action again.
 
