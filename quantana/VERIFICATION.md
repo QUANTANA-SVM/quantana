@@ -1,42 +1,40 @@
-# Проверка Quantana
+# Quantana verification
 
-Прогон 5 декабря 2026 года на Apple M5 Pro, macOS arm64, Rust 1.98.1 и Node.js 24.10.0. Два локальных узла использовали разные genesis и леджеры. Для сборки валидатора использовался профиль Cargo dev без отладочных символов. sBPF-программы собраны platform-tools v1.54.
+The original development runs were recorded on December 5, 2026 on an Apple M5 Pro, macOS arm64, Rust 1.98.1, and Node.js 24.10.0. Validator binaries used the Cargo dev profile without debug symbols. The sBPF fixtures used platform-tools v1.54. The two-chain demo used separate genesis and ledger directories.
 
-## Выполнение и авторизация
+## Authorization and program compatibility
 
-| Проверка | Результат |
-|---|---|
-| Rust SDK | 5 тестов прошли. Проверены генерация и импорт, лимит размера, два Falcon-подписанта, смешанные подписи, подмена Ed25519, изменение blockhash и повреждение Falcon-подписи с пересчитанным обязательством |
-| TypeScript SDK | 2 теста прошли. Проверены формат v1, импорт и отбраковка несогласованных ключей и повторных подписантов |
-| Переносимость файла | TypeScript-ключ импортирован Rust CLI, Rust-ключ импортирован TypeScript SDK |
-| Agave `solana-entry` | 53 теста прошли, включая проверку корректной и повреждённой Falcon-подписи на пути воспроизведения |
-| Agave `solana-perf` | 25 штатных тестов TPU sigverify прошли |
-| Agave `solana-rpc` | Штатный регрессионный тест `test_rpc_send_transaction_preflight` прошёл |
-| Docker Compose, Linux arm64 | Образ собран. Контейнер прошёл healthcheck, выдал QUANTANA через faucet и подтвердил Falcon-перевод. После перезапуска баланс получателя сохранился |
-| Rust CLI | Новый кошелёк, faucet, `transfer`, `send` с JSON-инструкцией и запрос баланса прошли на локальном RPC |
-| Защита в сети | RPC с проверкой подписей отклонил повреждённый кадр и классическую подпись от имени Falcon-адреса. При отправке с `skipPreflight` ни одна поддельная транзакция не получила статус, баланс получателя сохранился |
-| Повторная подпись | Подпись с новой случайностью дала другой идентификатор. RPC вернул `AlreadyProcessed` для того же сообщения |
-| Повторный запуск | Валидатор воспроизвёл леджер без архива снапшота. `getTransaction` вернул исходную Falcon-транзакцию v1 в слоте 40, `meta.err` равен `null` |
-| SPL Token и Token‑2022 | Выпущены два mint, созданы ATA с Falcon-владельцами, переведено по 10 000 атомов |
-| Anchor / PDA / CPI | Создан счётчик на PDA, проверен Falcon signer, значение увеличилось до 1. SPL и Raydium также проверили CPI |
-| Raydium CP-Swap | В пул внесено по 1 000 000 000 атомов двух mint. Списание 1 000 000 атомов дало 996 006 атомов второго токена |
-| Mock bridge | В исходном леджере сожжено 100 000 атомов, в леджере назначения выпущено 100 000. Повторный выпуск по той же квитанции отклонён |
+| Check | Recorded result |
+| --- | --- |
+| Rust SDK | Five tests passed. They cover wallet export and import, wire limits, two Falcon signers, mixed signatures, Ed25519 substitution, changed blockhashes, and a corrupted proof with a recomputed slot commitment. |
+| TypeScript SDK | The initial run covered the v1 envelope and mismatched or duplicate keys. The later nine-test suite also covers deterministic recovery, bridge deposit validation, curve quotes, and transaction retries. |
+| Wallet interoperability | The Rust CLI imported a TypeScript wallet, and the TypeScript SDK imported a Rust wallet. |
+| Agave entry verification | 53 tests passed in the documented run, including valid and damaged Falcon proofs on ledger replay. |
+| Agave TPU and RPC | 25 upstream TPU signature verification tests passed. The RPC send preflight regression test passed. |
+| CLI and Docker | Verified wallet generation, faucet, native transfer, arbitrary instruction submission, and balance reads. Linux arm64 Compose passed health checks and preserved the recipient balance after container restart. |
+| Network enforcement | Signature-checked RPC simulation rejected a damaged frame and a classical signature for a Falcon address. After submission with `skipPreflight`, the invalid transactions never landed and the recipient balance stayed unchanged. |
+| Replay identity | A new randomized proof produced a different signature-slot commitment. The same canonical message returned `AlreadyProcessed`. |
+| Single-node replay | Restarted without a snapshot archive. `getTransaction` returned the original Falcon v1 transaction in slot 40 with `meta.err=null`. |
+| SPL Token and Token-2022 | Created both types of mint and ATA for Falcon owners and transferred 10,000 atoms of each token. |
+| Anchor, PDA, and CPI | Initialized an Anchor counter on a PDA and incremented it to 1 with a Falcon signer. The SPL and Raydium paths exercised CPI. |
+| Raydium CP-Swap | Deposited 1,000,000,000 atoms of each asset into a pool. An input of 1,000,000 atoms returned 996,006 atoms of the second asset. |
+| Mock bridge | Burned 100,000 atoms on the source ledger and minted 100,000 on the destination. A second mint from the same receipt was rejected. |
 
-## Размеры и скорость
+## Wire sizes and single-node measurements
 
-| Действие | Байт в бинарном сообщении с подписями |
-|---|---:|
-| Перевод QUANTANA, 1 Falcon-подписант | 1 832 |
-| Создание mint, 2 Falcon-подписанта | 3 572 |
-| Создание ATA получателя и перевод SPL / Token‑2022 | 2 002 |
-| Инициализация и инкремент Anchor-счётчика | 1 875 |
-| Создание пула CP-Swap | 2 414 |
-| Обмен CP-Swap | 2 207 |
-| Mock bridge. Сжигание / выпуск | 2 040 / 2 033 |
+| Operation | Serialized bytes |
+| --- | ---: |
+| Falcon native transfer, one signer | 1,832 |
+| Create mint, two Falcon signers | 3,572 |
+| Create recipient ATA and transfer SPL or Token-2022 | 2,002 |
+| Initialize and increment the Anchor counter | 1,875 |
+| Create CP-Swap pool | 2,414 |
+| CP-Swap exchange | 2,207 |
+| Mock bridge burn / mint | 2,040 / 2,033 |
 
-Однопоточный тест из 10 000 проверок полного Falcon-кадра дал **197,04 мкс на транзакцию** и **5 075 проверок/с**. Подготовка транзакции и SVM в этот интервал не входят. Перевод QUANTANA использовал 150 CU в SVM.
+A single-threaded benchmark of 10,000 full Falcon frame checks averaged **197.04 µs per transaction**, or **5,075 checks per second**. It measured authorization separately from message construction and SVM execution. The native transfer consumed 150 SVM compute units.
 
-Локальный RPC-прогон подтвердил **96 из 96 переводов за 0,458 с**, примерно **209 TPS**. Тест использовал четыре пары финансированных аккаунтов, предварительно подписанные переводы, отправку с параллелизмом до 24 запросов и проверку статуса `confirmed`. Метрика включает HTTP, вход TPU, исполнение и подтверждение. Это короткий прогон одного узла, производительность на длинном интервале и между валидаторами зависит от состояния сети и набора транзакций.
+A short local RPC run confirmed **96 of 96** transfers in **0.458 s**, about **209 TPS**. It used four funded account pairs, pre-signed transfers, up to 24 concurrent requests, and `confirmed` commitment. The measurement includes HTTP, TPU ingress, execution, and confirmation.
 
 ```sh
 cargo test --locked -p quantana-sdk
@@ -46,71 +44,67 @@ target/debug/quantana bench 10000
 node quantana/ts/bench.mjs 96
 ```
 
-## Три валидатора с общим genesis
+## Shared-genesis validator cluster
 
-Нативный прогон 5 декабря 2026 года на Agave 4.4.2 под macOS arm64. Все три узла вернули genesis `5p7oDTfwB8E1cftjGCreLysVW9rsj9Hj3CirtNW42VkN`. SHA‑256 файлов `genesis.bin` совпал. Активный стейк распределён примерно как 40%, 35% и 25%.
+All three validators reported the same genesis, `5p7oDTfwB8E1cftjGCreLysVW9rsj9Hj3CirtNW42VkN`, and identical SHA-256 checksums for `genesis.bin`. Active stake was split about 40%, 35%, and 25%.
 
-| Проверка | Результат |
-|---|---|
-| Финализация и воспроизведение Falcon | Два перевода v1 в слотах 70 и 103 произвели разные лидеры. На всех трёх RPC совпали байты транзакций и хеши блоков, `meta.err` был `null`. Каждый узел воспроизвёл хотя бы один перевод, произведённый другим лидером |
-| Работа при остановке валидатора | Третий узел остановлен на финализированном слоте 103. Узлы 1 и 2 обработали Falcon-перевод в слоте 137 и дошли до финализированного слота 149 до перезапуска |
-| Восстановление без снапшота | Третий узел получил пропущенный блок с теми же байтами транзакции и возобновил голосование. Через 20,21 с после перезапуска все три RPC показывали финализированный слот 196 и баланс получателя 1 006 000 003 атома QUANTANA |
+| Check | Recorded result |
+| --- | --- |
+| Finalize and replay | Two v1 Falcon transfers were produced by different leaders in slots 70 and 103. All three RPCs returned identical wire bytes and block hashes with `meta.err=null`. |
+| Operate with one validator offline | Validator 3 stopped at finalized slot 103. The other two finalized a Falcon transfer in slot 137 and reached finalized slot 149 before restart. |
+| Catch up without a snapshot | Validator 3 replayed the missed block byte for byte and resumed voting. After 20.21 s, all three RPCs reported finalized slot 196 and the same recipient balance of 1,006,000,003 atoms. |
 
-Машиночитаемые результаты конкретного прогона содержатся в `quantana-state/three-validators/verification.json`. Для повторения используйте [инструкции запуска трёх валидаторов](README.md#три-валидатора-с-общим-genesis).
+The checker writes `verification.json` under `QTA_CLUSTER_DIR`. [Three-validator setup](README.md#three-validators)
 
-## Нагрузка Falcon‑512 и Ed25519 на трёх и двух валидаторах
+## Load tests with Falcon-512 and Ed25519
 
-Измерения 5 декабря 2026 года на одном Apple M5 Pro, macOS arm64, с нативными dev-бинарниками Agave 4.4.2 и общим genesis `5p7oDTfwB8E1cftjGCreLysVW9rsj9Hj3CirtNW42VkN`. Во второй конфигурации третий валидатор остановлен. У двух оставшихся узлов около 75% стейка.
+Each signature scheme used v1 native transfers with one signer, 64 funded senders, and the same 64 recipients. The request allowed 2,000 compute units and 16 KiB of loaded account data. Simulation measured 150 CU per transfer for each scheme. The Falcon wire was 1,832 bytes and the Ed25519 wire was 228 bytes. Balances and signatures were prepared in advance. The runner submitted through node 1 with up to 64 concurrent requests and observed finality through node 2.
 
-В обоих вариантах подписи отправлялись v1-переводы QUANTANA с одной прикладной инструкцией и одним подписантом. Каждая схема использовала 64 плательщика и тех же 64 получателей. Лимиты составили 2 000 CU и 16 КиБ загружаемых данных. Симуляция подтвердила 150 CU на перевод в обоих случаях. Бинарный размер Falcon‑512 составил 1 832 байта, Ed25519 — 228 байт. Подготовка балансов и подписание выполнены до измерения. Отправка шла через RPC узла 1 с параллелизмом до 64 запросов, финализация отслеживалась через RPC узла 2. Задержка измерена от начала HTTP-запроса отправки до первого ответа со статусом `finalized`. Интервал опроса — 125 мс плюс время запросов.
+Latency is measured from the start of the HTTP submission to the first observation of `finalized`. Status polls were 125 ms apart plus request time. End-to-end TPS spans the first submission through the last observed successful finalization.
 
-### Пакеты по 4 096 транзакций
+### Batches of 4,096
 
-Три повтора на каждую комбинацию. TPS — число успешных финализированных переводов от первой отправки до последней наблюдаемой финализации, медиана и диапазон по повторам. p50 и p95 посчитаны по всем транзакциям соответствующей комбинации. Короткие интервалы между разными ответами о финализации транзакций одного слота исключены из сравнения TPS.
+Three runs per configuration. The TPS column shows the median and range across runs. p50 and p95 combine finalized transactions for each configuration.
 
-| Валидаторы | Подпись | Финализировано | TPS всего пакета, медиана (диапазон) | p50 / p95, с |
-|---:|---|---:|---:|---:|
-| 3 | Falcon‑512 | 12 288 / 12 288 | 225,83 (210,09–235,07) | 16,82 / 17,75 |
-| 3 | Ed25519 | 12 288 / 12 288 | 240,15 (239,56–242,97) | 16,49 / 16,70 |
-| 2 | Falcon‑512 | 12 288 / 12 288 | 160,80 (119,08–217,46) | 25,26 / 33,03 |
-| 2 | Ed25519 | 12 288 / 12 288 | 155,21 (153,24–244,86) | 26,00 / 26,63 |
+| Validators | Signature | Finalized | Batch TPS, median (range) | p50 / p95 |
+| ---: | --- | ---: | ---: | ---: |
+| 3 | Falcon-512 | 12,288 / 12,288 | 225.83 (210.09–235.07) | 16.82 / 17.75 s |
+| 3 | Ed25519 | 12,288 / 12,288 | 240.15 (239.56–242.97) | 16.49 / 16.70 s |
+| 2 | Falcon-512 | 12,288 / 12,288 | 160.80 (119.08–217.46) | 25.26 / 33.03 s |
+| 2 | Ed25519 | 12,288 / 12,288 | 155.21 (153.24–244.86) | 26.00 / 26.63 s |
 
-### Подача 2 000 транзакций в секунду
+### Offered load of 2,000 TPS
 
-Один прогон по 12 288 переводов для каждой комбинации. Фактическая скорость подачи через RPC составила 1 999–2 000 TPS. TPS включения — число успешно финализированных переводов, делённое на время от первой отправки до первого наблюдения статуса включения последнего из этих переводов на RPC узла 2. Сквозной TPS измерен до последней наблюдаемой финализации успешного перевода. p50 и p95 рассчитаны для финализированных переводов.
+One run of 12,288 transfers per configuration. Observed submission ranged from 1,999 to 2,000 TPS. Inclusion TPS counts successfully finalized transfers over the interval from the first submission to the last first-observed inclusion among those transfers. Finality percentiles use successful finalized transfers.
 
-| Валидаторы | Подпись | Финализировано | TPS включения | Сквозной TPS | p50 / p95, с |
-|---:|---|---:|---:|---:|---:|
-| 3 | Falcon‑512 | 12 288 / 12 288 (100%) | 927,34 | 429,33 | 19,94 / 21,04 |
-| 3 | Ed25519 | 12 288 / 12 288 (100%) | 1 702,15 | 545,74 | 16,28 / 16,57 |
-| 2 | Falcon‑512 | 11 612 / 12 288 (94,50%) | 588,32 | 236,40 | 46,07 / 48,29 |
-| 2 | Ed25519 | 12 288 / 12 288 (100%) | 1 776,86 | 333,87 | 26,54 / 30,57 |
+| Validators | Signature | Finalized | Inclusion TPS | End-to-end TPS | p50 / p95 |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 3 | Falcon-512 | 12,288 / 12,288 | 927.34 | 429.33 | 19.94 / 21.04 s |
+| 3 | Ed25519 | 12,288 / 12,288 | 1,702.15 | 545.74 | 16.28 / 16.57 s |
+| 2 | Falcon-512 | 11,612 / 12,288 | 588.32 | 236.40 | 46.07 / 48.29 s |
+| 2 | Ed25519 | 12,288 / 12,288 | 1,776.86 | 333.87 | 26.54 / 30.57 s |
 
-В равномерном Falcon-прогоне на двух узлах 676 отправок получили идентификатор от RPC и остались без записи в истории. Повторный запрос с `searchTransactionHistory: true` после истечения срока blockhash и восстановления третьего валидатора вернул пустой статус для каждой из 676 подписей на всех трёх RPC. У двух подписей во время прогона наблюдался промежуточный статус. Ошибок исполнения среди финализированных переводов не зарегистрировано.
+The two-validator Falcon run returned RPC signatures for 676 transfers that were absent from the ledger. A history lookup on all three nodes after blockhash expiry and recovery returned no record for those signatures. Two had shown an intermediate status during the run. The finalized transfers had no execution errors. Across this and the batch series, 97,628 of 98,304 transfers finalized.
 
-Всего финализировано 97 628 из 98 304 переводов. Третий валидатор возвращён в сеть после обеих серий. В конце равномерной серии все три узла дошли до финализированного слота 1818 и возобновили голосование.
+### Retry queue investigation
 
-Локальные данные прогонов находятся в `quantana-state/three-validators/load-2026-12-05T15-04-09.192Z` и `quantana-state/three-validators/load-paced-2026-12-05T15-09-59.091Z`. Проверка 676 подписей сохранена в `signature-history-audit.json` в каталоге равномерной серии.
+`sendTransaction` returns an ID after accepting the request for delivery. `SendTransactionService` performs a first TPU send before adding the transaction to its retry table. At capacity, subsequent entries increment the `retry-queue-overflow` counter and receive only the first send.
 
-### Причина потерь и повторная проверка
+The original 12,288 requests arrived in 6.15 seconds. The retry table was limited to 10,000 entries. Of the 676 absent transfers, 673 were submitted during the last 0.65 seconds. Slots 1636–1643 were skipped in that window, and validator 2 observed a fork switch. A control run reproduced 2,288 queue overflows. All 10,000 admitted retry entries finalized. The 276 missing signatures in that run recorded zero retries.
 
-RPC `sendTransaction` возвращает подпись после постановки запроса в канал доставки. В `SendTransactionService` первая отправка в TPU происходит до добавления транзакции в таблицу повторов. После заполнения таблицы оставшиеся запросы учитываются в `retry-queue-overflow` и получают только первую попытку доставки.
+Quantana's cluster launcher now sets a 16,384-entry retry table on node 1. The control and repeat kept two online validators, 64 payers, 12,288 transfers, 2,000 offered TPS, and a budget of five retries.
 
-В исходном прогоне 12 288 запросов поступили за 6,15 с. Штатный лимит очереди — 10 000. Из 676 пропавших переводов 673 были отправлены в последние 0,65 с пачки. В этом окне были пропущены слоты 1636–1643, а второй валидатор зафиксировал смену ветки. Накопленные счётчики RPC дали 98 342 принятых запроса, 9 152 переполнения и 89 190 финализированных записей из очереди. Счётчики истечения срока и исчерпания числа повторов были нулевыми.
+| Run with two validators | Queue cap | Finalized | Queue overflow | Inclusion TPS | End-to-end TPS | p50 / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Falcon-512, original | 10,000 | 11,612 / 12,288 | 2,288 | 588.32 | 236.40 | 46.07 / 48.29 s |
+| Falcon-512, control | 10,000 | 12,012 / 12,288 | 2,288 | 1,321.87 | 232.62 | 36.61 / 38.77 s |
+| Falcon-512, raised cap | 16,384 | 12,288 / 12,288 | 0 | 922.38 | 343.70 | 31.37 / 33.29 s |
+| Ed25519, raised cap | 16,384 | 12,288 / 12,288 | 0 | 1,824.99 | 491.41 | 19.37 / 22.50 s |
 
-Контроль при лимите 10 000 воспроизвёл переполнение. Из 12 288 принятых транзакций 2 288 не попали в очередь повторов. Все 10 000 записей очереди дошли до финализации. Для 276 пропавших подписей журнал зарегистрировал ноль повторов. Потери возникли на входе в переполненную очередь.
+At the new cap, the queue held all 12,288 Falcon entries during the run. Of those, 1,519 required at least one retry. All finalized within the retry budget. The control had higher inclusion TPS than the original and the fixed Falcon run, while leaving 276 transfers unfinalized. Latency and inclusion vary across leader windows. The repeat establishes the result for this batch size, offered load, and topology.
 
-Лимит на отправляющем RPC-узле увеличен до 16 384. Флаг задаётся в скрипте запуска локального кластера. В контрольном и повторном тестах сохранены два работающих валидатора, 12 288 переводов, подача 2 000 TPS, 64 плательщика на схему и бюджет до пяти повторных отправок.
+Reproduce the control by starting node 1 with `QTA_RPC_RETRY_POOL_SIZE=10000` and running `node quantana/ts/bench-cluster.mjs 12288 1 2000 offline-falcon`. Use the default 16,384 and `node quantana/ts/bench-cluster.mjs 12288 1 2000 offline` to repeat both schemes with the larger queue. Reports and the optional signature-history audit are local files in `quantana-state/three-validators`.
 
-| Прогон, 2 валидатора | Лимит очереди | Финализировано | Переполнение очереди | TPS включения | Сквозной TPS | p50 / p95, с |
-|---|---:|---:|---:|---:|---:|---:|
-| Falcon‑512, исходный | 10 000 | 11 612 / 12 288 | 2 288 | 588,32 | 236,40 | 46,07 / 48,29 |
-| Falcon‑512, контроль | 10 000 | 12 012 / 12 288 | 2 288 | 1 321,87 | 232,62 | 36,61 / 38,77 |
-| Falcon‑512, новый лимит | 16 384 | 12 288 / 12 288 | 0 | 922,38 | 343,70 | 31,37 / 33,29 |
-| Ed25519, новый лимит | 16 384 | 12 288 / 12 288 | 0 | 1 824,99 | 491,41 | 19,37 / 22,50 |
+## Custodial bridge fee-payer check
 
-С новым лимитом в очереди RPC одновременно наблюдались все 12 288 записей Falcon‑512. Из них 1 519 подписей потребовали как минимум одной повторной отправки. Журнал подтвердил финализацию всех 12 288 подписей и отсутствие исчерпания бюджета повторов. В исходном прогоне число 2 288 восстановлено по накопленному счётчику и подтверждено отдельным контрольным измерением.
-
-Потери устранены при проверенном размере пакета и темпе нагрузки. Замеры TPS и задержки относятся к отдельным окнам лидерства. В частности, контрольный прогон с меньшей очередью включал транзакции быстрее исходного и повторного прогона, но оставил 276 переводов без финализации.
-
-Контроль воспроизводится командой `node quantana/ts/bench-cluster.mjs 12288 1 2000 offline-falcon` при `QTA_RPC_RETRY_POOL_SIZE=10000` на первом валидаторе. Повтор обеих схем использует `node quantana/ts/bench-cluster.mjs 12288 1 2000 offline`. Сырые результаты и счётчики находятся в `quantana-state/three-validators/retry-pool-investigation`.
+The separate localnet run created a one-time TEST deposit address, exchanged **1.26 TEST for 1.25 QUANTANA**, routed **0.01 TEST** to the configured wallet, and returned **1.25 TEST** to a different Solana recipient. Both Quantana legs finalized with Falcon‑512. The dedicated Solana fee payer was the first signer on both backend SPL transactions and paid **10,000 lamports** per transaction plus **2,074,080 lamports** each for new token accounts. The deposit wallet kept a zero SOL balance. A signer whose public address differed from the configured fee payer was rejected. [Bridge setup](BRIDGE.md#per-order-deposit-addresses)

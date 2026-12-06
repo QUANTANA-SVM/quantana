@@ -1,105 +1,88 @@
-# Мост Solana ↔ Quantana
+# Solana ↔ Quantana test bridges
 
-## Бэкендовый тестовый маршрут
+Quantana includes three separate test flows. The hosted web app uses backend custody. Dedicated local scripts also exercise a contract escrow and a burn-and-mint mock relay.
 
-Публичный Bridge использует Solana localnet и нативную QUANTANA. Тестовый mint
-Token-2022 имеет шесть знаков, фиксированный выпуск и отключённые mint/freeze
-authorities. Оба RPC доступны через loopback и привязаны к конкретным genesis.
+| Mode | Custody and settlement | Entry point |
+| --- | --- | --- |
+| Backend custody | Backend controls both reserves. A journal records two signed transfers. | [Bridge web app](https://quantana.technology/bridge) |
+| Contract escrow | Programs control PDA reserves. A trusted relayer authorizes delivery after source finality. | `quantana/demos/native-bridge.sh` |
+| Burn-and-mint mock | Burns and mints fixture tokens on two isolated Quantana ledgers. A PDA receipt prevents duplicate minting. | [End-to-end demo](README.md#end-to-end-demo) |
 
-- Solana → Quantana. Сервис переводит TEST из демо-кошелька в хранилище
-  Token-2022. После финализации сервис подписывает перевод нативной QUANTANA
-  из резерва через Falcon‑512.
-- Quantana → Solana. Браузер подписывает нативный перевод QUANTANA с идентификатором
-  заявки в Memo. Сервис проверяет получателя, сумму, memo и подпись через
-  симуляцию. После финализации он переводит TEST из хранилища в демо-кошелёк.
+## Backend custody
 
-Курс составляет 1 TEST за 1 QUANTANA, лимит выдачи составляет 2 QUANTANA за вычетом
-незакрытых обязательств. Оплата сетевых комиссий выполняется отдельно.
-Сервис хранит обе подписанные транзакции и их идентификаторы в SQLite
-до отправки. Повторный запрос возвращает ту же заявку. После рестарта
-сервис продолжает проверять исходные подписи. Если исход транзакции
-нельзя установить после истечения срока её действия, заявка переходит
-в ручную проверку и резерв остаётся заблокированным.
+The default hosted route exchanges a fixed-supply, six-decimal Solana localnet Token-2022 mint, shown as TEST, for native QUANTANA at 1:1. Both RPCs are loopback-only from the backend's perspective. The service verifies the actual genesis of each ledger and binds the journal to the route and reserve accounts. It accepts a test mint with mint and freeze authorities disabled and an empty extension payload.
 
-Для нового стенда подготовьте отдельные файлы операторов и тестового mint
-в каталоге `quantana-state/custody-bridge`. Запустите Solana Test Validator
-с `--mint`, указав публичный адрес Solana-оператора, и пополните отдельно
-Falcon-кошелёк `qta-operator.json` в Quantana. Затем вызовите
-`node quantana/ts/prepare-custody-bridge.mjs КАТАЛОГ SOLANA_RPC QUANTANA_RPC`.
-Веб-сервис читает этот каталог через `QTA_CUSTODY_BRIDGE_DIR`. Проверка
-`verify-custody-bridge.mjs` принимает каталог, конфигурацию Launchpad,
-URL веб-сервиса и дополнительные Quantana RPC для проверки репликации.
-Для неё нужен пополненный тестовый Falcon-кошелёк `qta-test-user.json`.
+- **Solana → Quantana.** A browser Falcon proof binds the route, genesis hashes, mint, reserves, user, amount, and nonce. The backend locks TEST from the demo wallet or collects from a generated deposit address. After Solana finality it pays QUANTANA from its native reserve with a Falcon signature.
+- **Quantana → Solana.** The browser signs a native transfer to the reserve and includes the order ID in a Memo instruction. The backend checks the recipient, amount, memo, and authorization through signature-checked simulation. It releases TEST after Quantana finality. In deposit-address mode, the Falcon proof also binds the destination Solana wallet.
 
-### Тестовый режим с адресом на каждую заявку
+The **2 QUANTANA capacity** caps outstanding issuance and pending deposits. It is independent of the actual reserve wallet balance and the native supply. Reverse capacity depends on completed inbound orders and TEST in the vault. Limit checks use integer test-token atoms, while the Quantana transfer uses nine-decimal native atoms.
 
-На отдельном локальном стенде включите `addressDeposits` в
-`QTA_CUSTODY_BRIDGE_DIR/config.json`. В примере комиссия моста составляет
-0,01 TEST. При `"feeAtoms": "0"` поле `feeWallet` можно опустить.
+The service records signed transaction bytes, blockhash validity information, and IDs in SQLite before broadcast. A retry or restart checks the original signatures and can re-send the same signed bytes. Requests with the same order ID return the existing receipt. Expired or ambiguous signed transfers can move to manual review with the reserve held. Both reserve accounts remain under operator control.
+
+### Local setup
+
+Run the [web application](WEB.md#run-locally) against a deployed local Launchpad. The Quantana ledger must include Memo. For a fresh three-validator bridge cluster, append the following to `three-validators.sh init` before deployment.
+
+```sh
+quantana/local/three-validators.sh init --bpf-program \
+  MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr \
+  program-binaries/src/programs/spl_memo-3.0.0.so
+```
+
+In a fresh test custody state directory, create test-only `solana-operator-keypair.json`, `solana-user-keypair.json`, and `mint-keypair.json` with Solana CLI. Create `qta-operator.json` and `qta-test-user.json` with `quantana new-wallet` so the test clients use Falcon on Quantana. Fund the operator reserve on Quantana with more than 2 QUANTANA plus network fees. Fund the test user separately for the verification script. Start a distinct Solana Test Validator with the Solana operator's public address as `--mint`, a separate ledger directory, and RPC on `127.0.0.1:38999`.
+
+```sh
+state="$PWD/quantana-state/custody-bridge"
+npm ci --prefix quantana/ts
+npm run web:build --prefix quantana/ts
+
+node quantana/ts/prepare-custody-bridge.mjs "$state" \
+  http://127.0.0.1:38999 http://127.0.0.1:28899
+
+QTA_CUSTODY_BRIDGE_DIR="$state" npm run web:start --prefix quantana/ts
+```
+
+From another terminal, pass the state directory, Launchpad config, web origin, and any Quantana peer RPC endpoints to the verification script.
+
+```sh
+node quantana/ts/verify-custody-bridge.mjs \
+  quantana-state/custody-bridge quantana-state/launchpad/config.json \
+  http://127.0.0.1:4173 http://127.0.0.1:28901 http://127.0.0.1:28903
+```
+
+### Per-order deposit addresses
+
+Enable the following fields in the test route's `config.json`. `addressDeposits` enables separate addresses and a user-selected return wallet. `solanaFeePayer` is optional and applies to backend-built Solana transactions.
 
 ```json
 {
   "addressDeposits": {
     "feeAtoms": "10000",
-    "feeWallet": "ПУБЛИЧНЫЙ_АДРЕС_SOLANA_КОШЕЛЬКА_ДЛЯ_КОМИССИЙ"
-  }
+    "feeWallet": "SOLANA_PUBLIC_FEE_RECIPIENT"
+  },
+  "solanaFeePayer": "SOLANA_PUBLIC_FEE_PAYER"
 }
 ```
 
-Этот раздел добавляется к существующему `config.json` рядом с полями
-`mint` и RPC. При первом запуске режима создайте отдельный 32-байтовый
-секрет оператора в том же каталоге.
+The illustrative fee is 0.01 TEST. Omit `feeWallet` when `feeAtoms` is zero. At first setup, create a 32-byte derivation seed in the same private state directory. Keep the seed with a consistent backup of the order database.
 
 ```sh
 (
   umask 077
   set -C
-  openssl rand 32 > "$QTA_CUSTODY_BRIDGE_DIR/solana-deposit-seed"
+  openssl rand 32 > "$state/solana-deposit-seed"
 )
 ```
 
-Храните этот файл вместе с резервной копией базы `orders.sqlite`. Сервис
-восстанавливает из него отдельный Solana-ключ каждой заявки. Этот ключ
-разрешает сбор SPL, а `solana-operator-keypair.json` разрешает выплаты
-из SPL-резерва. По умолчанию оператор оплачивает SOL за сбор и выплату.
+The backend derives a distinct Solana signer per order from its seed and the order ID. It returns the wallet address, token-account address, exact gross amount, and expiry. The order accepts the expected finalized balance for 20 minutes. Once received, the backend sends the principal to its reserve and the optional token fee to `feeWallet` in the same transaction. An excess amount moves to review. Late or incomplete deposits may require operator reconciliation. Automatic refunds are outside the current test flow.
 
-Чтобы оплачивать сетевые комиссии с отдельного кошелька, задайте его
-публичный адрес в `solanaFeePayer` на верхнем уровне `config.json`.
-Локальный тестовый стенд читает его служебный подписант из файла
-`solana-fee-payer-keypair.json` в каталоге состояния. При запуске сервис
-сверяет публичный адрес с конфигурацией. Плательщику нужен баланс SOL
-для сетевых комиссий и создания токен-счетов. `feeWallet` задаёт публичный
-адрес для комиссии в SPL. Если один кошелёк выполняет обе роли, укажите
-одинаковый адрес в обоих полях.
+The deposit signer authorizes the SPL collection. The reserve operator authorizes SPL payouts. The configured fee payer pays SOL network charges and any account creation costs for those backend transactions. The user's external funding transfer uses their own Solana wallet. A generated deposit wallet can keep a zero SOL balance.
 
-1. Solana → Quantana. Falcon-кошелёк запрашивает адрес и подписывает условия
-   обмена. Пользователь отправляет TEST со своего кошелька. Сервис ждёт
-   финализированный баланс в размере суммы плюс комиссия. Он переводит
-   основную сумму в резерв, а комиссию в токен-счёт `feeWallet` одной
-   Solana-транзакцией. Кошелёк заявки может оставаться с нулём SOL.
-   После финализации сбора сервис отправляет нативные QUANTANA с подписью Falcon.
-2. Quantana → Solana. Пользователь вводит Solana-адрес. Falcon-авторизация
-   связывает его с заявкой и переводом QUANTANA. После финализации QUANTANA сервис
-   платит TEST из резерва. При необходимости он создаёт токен-счёт
-   получателя за счёт Solana-плательщика.
+For a separate payer, provision a test signer as `solana-fee-payer-keypair.json` in the custody directory and fund its SOL balance. The service checks that the signer matches the public address in `solanaFeePayer`. The same wallet may receive the token fee if its public address is also set as `feeWallet`. Keep all key files outside version control.
 
-Мост использует стандартные System, Memo и Token-2022 программы.
-Заявка на депозит действует 20 минут. Избыток средств переводит заявку
-в ручную проверку. Просроченный или неполный депозит требует ручной
-сверки по идентификатору, автоматического возврата нет. Скрипт
-`verify-custody-bridge.mjs` выбирает этот сценарий по конфигурации сервиса.
+## Contract escrow demo
 
-Бэкенд управляет обоими резервами. Подключение реального mint требует
-отдельного маршрута, проверки программы и расширений mint и резервов с
-собственными учётными записями.
-
-## Контрактный стенд
-
-Стенд соединяет обычный Agave Solana Test Validator и кластер Quantana из трёх валидаторов. Сторона Solana использует тестовый Token‑2022 mint с шестью знаками и отключёнными mint/freeze authorities. Это имитирует актив, который после выпуска на Pump.fun обращается как токен Solana. У Pump.fun есть legacy SPL и Token‑2022 mints. Перед будущим подключением реального актива его mint и расширения нужно сверить отдельно. [Документация Pump.fun](https://github.com/pump-fun/pump-public-docs/blob/main/docs/instructions/COIN_CREATION.md)
-
-## Запуск
-
-На работающем кластере Quantana выполните из корня форка следующие команды. Нужны Solana CLI, `cargo-build-sbf` и собранный CLI Quantana. На macOS скрипт запускает установленный `solana-test-validator` и ограничивает его сокеты loopback. Путь для Linux x86‑64 с AVX использует Docker. Скрипт публикует RPC тестовой Solana на `http://127.0.0.1:38999`, а сторона Quantana использует `http://127.0.0.1:28899`.
+Prerequisites are a running [three-validator cluster](README.md#three-validators), a built Quantana CLI, Solana CLI, and `cargo-build-sbf`. On macOS, the script runs the installed Solana Test Validator with its loopback shim. The Linux path uses a Docker image on x86-64 hosts with AVX.
 
 ```sh
 quantana/demos/native-bridge.sh deploy
@@ -107,13 +90,9 @@ quantana/demos/native-bridge.sh verify
 quantana/demos/native-bridge.sh status
 ```
 
-Состояние и тестовые ключи сохраняются в `quantana-state/native-bridge`. `verify` выполняет полный обмен в обе стороны и записывает адреса, подписи и результаты в `verification.json`, включая этапы незавершённого прогона. Повторный запуск `deploy` сверяет genesis Quantana, использует существующий леджер Solana и пропускает уже размещённые программы. Для повторного `verify` нужны нулевые обязательства маршрута. Ручной релеер позволяет довести начатый обмен до получения обеих квитанций.
+The fixture uses Solana RPC at `http://127.0.0.1:38999` and Quantana RPC at `http://127.0.0.1:28899`. It writes state and `verification.json` to `quantana-state/native-bridge`. A repeated deploy checks genesis and reuses deployed programs. Start a repeat verification with zero route obligations or finish the pending delivery.
 
-## Операции
-
-В браузере откройте [Bridge](http://127.0.0.1:4173/bridge). Вкладка использует тестовый Solana-кошелёк стенда и Falcon-кошелёк браузера. Интерфейс показывает прогресс обеих транзакций и возобновляет проверку после перезагрузки страницы. Обозначение TEST относится к тестовому mint из конфигурации.
-
-Скрипт `status` возвращает `testQuantanaWallet` и `testSolanaWallet`. Сумма в обеих командах `lock` задаётся в атомах SPL mint. `1250000` соответствует 1,25 тестового токена и 1,25 QUANTANA. После каждой команды `lock` дождитесь финализации на исходной стороне и подставьте поле `record` из её ответа в `relay`.
+Manual operations take test-token atoms and a destination address. `1250000` corresponds to 1.25 TEST or 1.25 QUANTANA. Wait for finalized source state and use the returned `record` in the relay command.
 
 ```sh
 node quantana/ts/native-bridge.mjs lock-spl 1250000 QUANTANA_WALLET
@@ -122,11 +101,8 @@ node quantana/ts/native-bridge.mjs lock-qta 1250000 SOLANA_WALLET
 node quantana/ts/native-bridge.mjs relay quantana QUANTANA_RECORD
 ```
 
-Сдача SPL блокирует токен в PDA-владеющем escrow. Релеер читает финализированный `Outbound`, проверяет программу, маршрут, genesis, сумму и адрес получателя, после чего подписывает выплату QUANTANA из заранее пополненного резерва. Возврат блокирует нативные QUANTANA в том же резерве и разблокирует SPL из escrow. Квитанция PDA на каждой стороне делает доставку одноразовой. На Quantana пользователь и оператор предъявляют подписи Falcon‑512, а программа проверяет, что их авторизация пришла из верхнего уровня транзакции. На Solana Test Validator используются штатные подписи Ed25519.
+The fixture uses a prefunded reserve and a 2 QUANTANA issuance limit. The Solana program accepts six-decimal SPL Token and Token-2022 mints with no mint or freeze authority. Supported Token-2022 extensions in this contract demo are `MetadataPointer` and `TokenMetadata`. The destination program trusts the relayer and uses a PDA receipt for one-time delivery. Quantana user and relay authorizations use Falcon-512. Solana authorization uses Ed25519.
 
-## Границы стенда
+## Live asset boundary
 
-- Курс тестового маршрута фиксирован на 1 SPL к 1 QUANTANA, а резерв на открытии составляет 2 QUANTANA плюс rent. Обязательства ограничены этим резервом. Средства для выплаты заранее внесены в PDA, эмиссия QUANTANA отсутствует.
-- Адреса маршрутов привязаны к двум конкретным genesis. Контракт назначения доверяет подписи оператора релеера. Консенсус другой сети в контракте не проверяется. Компрометация доверенного оператора позволяет авторизовать выплаты из тестового резерва или escrow в пределах доступных сумм.
-- Сторона SPL принимает обычные SPL и Token‑2022 mints с шестью знаками и без mint/freeze authorities. Из расширений разрешены `MetadataPointer` и `TokenMetadata`. Сквозной прогон использует Token‑2022. Обмены ориентированы на текущий публичный тестовый mint и фиксированную пару конфигураций.
-- Полномочие обновления программы Quantana принадлежит Falcon-оператору. Первичную загрузку проводит локальный классический deployer. Тестовая программа Solana включена в genesis без полномочия обновления. У релеера на Solana классическая подпись.
+The shipped web bridge is configured for TEST on a separate Solana localnet genesis. A live asset route needs its own mint and token program verification, reserve funding, accounting, and operational policies. The existing bridge deployments are for test assets. [Pump.fun coin creation reference](https://github.com/pump-fun/pump-public-docs/blob/main/docs/instructions/COIN_CREATION.md)

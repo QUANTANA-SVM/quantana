@@ -1,129 +1,223 @@
-<p align="center">
-  <a href="https://anza.xyz">
-    <img alt="Anza" src="https://i.postimg.cc/VkKTnMM9/agave-logo-talc-1.png" width="250" />
-  </a>
-</p>
-
-[![Agave validator](https://img.shields.io/crates/v/agave-validator.svg)](https://crates.io/crates/agave-validator)
-[![Agave documentation](https://docs.rs/agave-validator/badge.svg)](https://docs.rs/agave-validator)
-[![Build status](https://badge.buildkite.com/b2b925facfdbb575573084bb4b7e1f1ce7f395239672941bf7.svg?branch=master)](https://buildkite.com/anza/agave-secondary)
-[![Release status](https://github.com/anza-xyz/agave/actions/workflows/release.yml/badge.svg)](https://github.com/anza-xyz/agave/actions/workflows/release.yml)
-[![codecov](https://codecov.io/gh/anza-xyz/agave/branch/master/graph/badge.svg)](https://codecov.io/gh/anza-xyz/agave)
-
 # Quantana
 
-This Agave 4.4.2 fork runs a local SVM network with Falcon-512 user wallets. See the [Quantana guide](quantana/README.md) for setup, SDKs and demos.
+![Quantana wordmark beside a rose-pearl and glass orbital assembly](quantana/media/quantana-banner.webp)
 
-# Building
+**An Agave-based SVM network with Falcon-512 authorization for user accounts.**
 
-## **1. Install rustc, cargo and rustfmt.**
+Quantana verifies post-quantum user signatures in the validator. Existing SVM programs receive the original 32-byte account address and the standard `is_signer` and `is_writable` flags. The fork uses its own genesis and native asset, **QUANTANA**, with nine decimal places.
 
-```bash
-$ curl https://sh.rustup.rs -sSf | sh
-$ source $HOME/.cargo/env
-$ rustup component add rustfmt
+[Network](https://quantana.technology/) · [Explorer](https://quantana.technology/explorer) · [Launchpad](https://quantana.technology/board) · [Test Bridge](https://quantana.technology/bridge)
+
+> [!IMPORTANT]
+> Quantana is an experimental network. Falcon-512 covers user transaction authorization. Consensus, validator communication, and the Solana side of the test bridge use classical cryptography. Use test assets on the bridge.
+
+## Contents
+
+[Quick start](#quick-start) · [Architecture](#architecture) · [Transaction format](#falcon-authorization) · [Developer tools](#developer-tools) · [Applications](#applications) · [Verification](#verification-and-performance) · [Scope](#security-scope-and-limits)
+
+## Quick start
+
+Run commands from this repository's root. The Docker and source workflows start an independent single-validator chain with a persistent ledger.
+
+### Docker
+
+```sh
+docker compose -f quantana/local/compose.yaml up --build -d
+docker compose -f quantana/local/compose.yaml ps
 ```
 
-The `rust-toolchain.toml` file pins a specific rust version and ensures that
-cargo commands run with that version. Note that cargo will automatically install
-the correct version if it is not already installed.
+RPC and WebSocket listen on host loopback at `127.0.0.1:8899` and `127.0.0.1:8900`. The image includes the Quantana CLI. A named volume keeps wallets and ledger data under `/state`. The demonstration container uses `seccomp=unconfined` so Linux can run Agave's `io_uring` calls.
 
-On Linux systems you may need to install libssl-dev, pkg-config, zlib1g-dev, protobuf etc.
-
-On Ubuntu:
-```bash
-$ sudo apt-get update
-$ sudo apt-get install libssl-dev libudev-dev pkg-config zlib1g-dev llvm clang cmake make libprotobuf-dev protobuf-compiler libclang-dev
+```sh
+docker compose -f quantana/local/compose.yaml exec quantana quantana --help
 ```
 
-On Fedora:
-```bash
-$ sudo dnf install openssl-devel systemd-devel pkg-config zlib-devel llvm clang cmake make protobuf-devel protobuf-compiler perl-core clang-devel
+### Build from source
+
+Install the native build dependencies listed in the [operator guide](quantana/README.md#build-prerequisites). Rust is pinned to 1.98.1. The TypeScript tools require Node.js 22.18 or later.
+
+```sh
+CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p agave-validator -p quantana \
+  --bin solana-test-validator --bin quantana
+quantana/local/start.sh
 ```
 
-## **2. Download the source code.**
+In a second terminal, generate two Falcon wallets and send one native coin. CLI amounts are integer atoms. One QUANTANA equals 1,000,000,000 atoms.
 
-```bash
-$ git clone https://github.com/anza-xyz/agave.git
-$ cd agave
+```sh
+mkdir -p quantana-state/readme-wallets
+cli=target/debug/quantana
+alice=$("$cli" new-wallet quantana-state/readme-wallets/alice.json)
+bob=$("$cli" new-wallet quantana-state/readme-wallets/bob.json)
+
+"$cli" airdrop "$alice" 5000000000
+"$cli" transfer quantana-state/readme-wallets/alice.json "$bob" 1000000000
+"$cli" balance "$bob"
+# 1000000000
 ```
 
-## **3. Build.**
+The CLI creates wallet files with mode `0600` and refuses to overwrite an existing file. These files contain unencrypted key material. The browser has its own encrypted vault.
 
-```bash
-$ ./cargo build
+### Three validators
+
+The [three-validator runbook](quantana/README.md#three-validators) creates one genesis and boots three validators with approximately 40%, 35%, and 25% of active stake. Run `python3 quantana/local/check-three-validators.py` against that cluster to verify finality, byte-for-byte replay across validators, and catch-up after stopping a validator. The optional genesis treasury configuration targets exactly one billion QUANTANA at slot zero.
+
+## Architecture
+
+![Exploded technical illustration of three transparent and metallic layers](quantana/media/authorization-stack.webp)
+
+Quantana is based on [Agave 4.4.2](https://github.com/anza-xyz/agave/releases/tag/v4.4.2), upstream commit [`1def29ed73e3`](https://github.com/anza-xyz/agave/commit/1def29ed73e3b6ab84dae0a0df02658b412ae67a). The validator adds a shared authorization verifier to Agave's existing transaction paths. Agave continues to provide execution, consensus, transport, block production, and the ledger.
+
+```mermaid
+flowchart TD
+    Wallet["Falcon-512 wallet · Rust, TypeScript, or browser"]
+    Tx["Agave v1 message · application instructions + QF01"]
+    RPC["JSON-RPC · preflight and simulation"]
+    TPU["TPU · packet signature verification"]
+    Bank["Bank · authorization and canonical message hash"]
+    SVM["SVM · standard accounts, signer flags, and sBPF"]
+    Ledger["Agave entries and blocks"]
+    Replay["Peer replay · verifies authorization again"]
+
+    Wallet --> Tx
+    Tx --> RPC
+    Tx --> TPU
+    RPC --> TPU
+    TPU --> Bank
+    Bank --> SVM
+    SVM --> Ledger
+    Ledger --> Replay
 ```
 
-> [!NOTE]
-> Note that this builds a debug version that is **not suitable for running a testnet or mainnet validator**. Please read [the install guide](https://docs.anza.xyz/cli/install#build-from-source) for instructions to build a release version for test and production uses.
+### Agave changes
 
-## **4. Grant capabilities for XDP (Linux-only).**
+| Component | Quantana change |
+| --- | --- |
+| [`perf`](perf/src/sigverify.rs) | Routes Falcon frames through the shared verifier during TPU signature verification. |
+| [`entry`](entry/src/entry.rs) | Checks Falcon proofs when validators replay entries. |
+| [`runtime`](runtime/src/bank.rs) | Uses the shared verifier in Bank's full transaction verification path. |
+| [`runtime-transaction`](runtime-transaction/src/runtime_transaction) | Uses the canonical message hash in runtime transaction construction. |
+| [`rpc`](rpc/src/rpc.rs) | Verifies supported wire messages for send preflight and signature-checked simulation. |
+| [`precompiles`](precompiles/src/lib.rs) and [reserved account keys](reserved-account-keys/src/lib.rs) | Register the reserved authorization instruction and check the shape of its payload at execution. |
+| [`test-validator`](test-validator/src/lib.rs) | Enables verification during startup replay. |
+| [Validator blockstore options](validator/src/commands/run/args/blockstore_options.rs) | Allows a smaller ledger-retention limit for loopback development validators that produce snapshots. |
 
-XDP transmit is enabled on Linux by default and requires extra capabilities. After building, grant them to the validator binary:
+## Falcon authorization
 
-```bash
-$ sudo setcap 'cap_net_admin,cap_net_raw+eip' <path-to-agave-validator-binary>
+Quantana uses padded Falcon-512 through PQClean's `pqcrypto-falcon` in Rust and `@noble/post-quantum` in TypeScript. The v1 transaction format provides a 4,096-byte wire limit. A Falcon-512 public key and signature occupy **897** and **666** bytes. ML-DSA-44 uses **1,312** and **2,420** bytes, so two witnesses would exceed this transaction envelope before application instructions. [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) · [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)
+
+| Part | Encoding and validation |
+| --- | --- |
+| Account address | `SHA-256("quantana:falcon512:address:v1" \|\| public_key)`. Key generation selects an off-curve digest. Verification recomputes it and matches the result to the signer slot. |
+| Authorization instruction | Final instruction in v1, with zero account indices. Its program ID is `37TdofTMe74PjN2oqd1oUTh1uYc48pcRN4H9S8fnSLum`. |
+| Instruction data | ASCII `QF01` followed by one or two records in strictly increasing signer-index order. Each record is `index: u8 \| public_key: [u8; 897] \| proof: [u8; 666]`. |
+| Canonical message | Full serialized v1 message with only the Falcon proof bytes zeroed. The blockhash, account flags, application instructions, and Falcon public keys remain bound to the signature. |
+| Signature digest | `SHA-256("quantana:falcon512:transaction:v1" \|\| canonical_message)`. Each Falcon signer signs this digest. |
+| Falcon signature slot | `SHA-512("quantana:falcon512:proof:v1" \|\| signing_digest \|\| signer_record)` fills the existing 64-byte slot. RPC and PoH retain the existing transaction-ID shape. |
+| Replay identity | Agave hashes the canonical message for its status cache. A new randomized proof for the same message may change the transaction ID. It does not create another executable message. |
+| Classical co-signing | An explicit Ed25519 signer signs the full message after Falcon proofs are filled in. Standard Ed25519 verification applies to its slot. |
+
+A Falcon address is off the Ed25519 curve, so a valid classical signature cannot authorize that address. Legacy, v0, and v1 transactions without the Quantana marker retain Agave's classical authorization path. The current Falcon format uses static account keys. It reserves one instruction and one static program address.
+
+The SVM receives ordinary program instructions. The authorization instruction is visible through the instructions sysvar. Programs that inspect exact instruction layouts should allow for the final marker. Falcon verification runs outside application compute-unit metering. [Verifier](quantana/auth/src/lib.rs) · [Rust signer](quantana/sdk/src/lib.rs) · [TypeScript signer](quantana/ts/sdk.ts)
+
+## Developer tools
+
+| Tool | Purpose |
+| --- | --- |
+| [Rust CLI](quantana/cli/src/main.rs) | Generate and inspect wallets, request local funds, send native transfers or arbitrary instruction arrays, and benchmark authorization. |
+| [Rust SDK](quantana/sdk) | Build and sign standard `solana_instruction::Instruction` values. Use as a path dependency. |
+| [TypeScript SDK](quantana/ts/sdk.ts) | Generate or restore Falcon wallets, sign Solana Kit instructions, submit v1 wire bytes, and track signature status. |
+| [Browser wallet](quantana/ts/web/vault.mjs) | Create an extension-free Falcon wallet with a generated recovery code. An encrypted vault stays in the browser, and signing happens locally. |
+| [Explorer](quantana/local/explorer) | A branded Solana Foundation Explorer build that reads the local ledger through a bounded, read-only RPC proxy. |
+| [Local deployment](quantana/local) | Docker, single-node and three-validator scripts, plus systemd and Nginx examples. |
+
+Build the TypeScript SDK with `npm ci --prefix quantana/ts` and `npm run build --prefix quantana/ts`. The Rust and TypeScript SDKs share a wallet export format. Use `maxSupportedTransactionVersion: 1` when requesting v1 transactions or blocks. If a classic SPL helper derives an ATA for a Falcon address, pass `allowOwnerOffCurve: true`.
+
+To port an existing program, build it with `cargo build-sbf` or `anchor build` and keep its program ID, IDL, and instruction constructors. Deploy through the existing Agave loader flow, then send Falcon transactions through the Quantana SDK. Standard account ownership, PDAs, CPI, account locks, and SVM compute limits still apply. [Deployment and RPC guide](quantana/README.md#deploy-existing-svm-programs)
+
+## Applications
+
+### Launchpad and Raydium
+
+The Launchpad creates a fixed-supply SPL mint with six decimals. A new curve sells 1,000 of the 1,500 issued tokens and fills at 100,000 QUANTANA. Graduation pairs the remaining 500 tokens with the curve reserve in a local Raydium CP-Swap pool and burns the resulting LP tokens. The older 120-byte curve accounts retain their 10 QUANTANA target.
+
+The browser provides creator-signed metadata and image uploads, a coin board, execution history, slippage limits, migration and swaps. Curve operations charge 1 QUANTANA per successful launch, buy, sell, or migration. The local Raydium swap configuration charges 0.30%. [Launchpad runbook](quantana/LAUNCHPAD.md) · [Web app setup](quantana/WEB.md)
+
+### Solana ↔ Quantana test bridge
+
+The hosted route pairs a Solana **localnet** Token-2022 mint, shown as TEST, with native QUANTANA at 1:1. The maximum outstanding test issuance is 2 QUANTANA. This limit and the live balance of each reserve are separate quantities. QUANTANA payouts transfer funds from a funded Falcon reserve. Reverse payouts release TEST held on Solana.
+
+```mermaid
+sequenceDiagram
+    participant S as Solana localnet
+    participant R as Backend and SQLite journal
+    participant Q as Quantana
+    Note over R: Each signed wire is recorded before broadcast
+    S->>R: TEST deposit finalizes and is collected
+    R->>Q: Send native QUANTANA using Falcon-512
+    Q-->>R: Payout finalizes
+    Q->>R: Falcon-signed QUANTANA return finalizes
+    R->>S: Release TEST from the Solana reserve
+    S-->>R: Payout finalizes
 ```
 
-For XDP zero-copy mode (`--xdp-zero-copy`), additional capabilities are needed:
+The backend supports optional per-order deposit addresses, a token fee destination, and a dedicated SOL fee payer for collection and payout. These options were tested locally. The public route currently uses the demo deposit wallet. SQLite stores signed bytes and signatures so restarts can resume settlement. The backend holds both reserves and acts on finalized source transactions.
 
-```bash
-$ sudo setcap 'cap_net_admin,cap_net_raw,cap_bpf,cap_perfmon+eip' <path-to-agave-validator-binary>
+The repository also includes a separate contract-based escrow demo and a burn-and-mint mock relay. A live Pump.fun route has not been configured. [Bridge modes, reserves, and operator guide](quantana/BRIDGE.md)
+
+## Verification and performance
+
+The local demo suite exercised native transfers, SPL Token and Token-2022 mints and transfers, an Anchor counter, PDA/CPI behavior, Raydium pool creation and swaps, and the mock bridge. Verification includes rejecting malformed signatures, Ed25519 substitution at a Falcon address, and re-signing a processed message.
+
+| Measured transaction | Bytes on wire |
+| --- | ---: |
+| Ed25519 native transfer, one signer | 228 |
+| Falcon-512 native transfer, one signer | 1,832 |
+| Create mint, two Falcon signers | 3,572 |
+| Create recipient ATA and transfer SPL or Token-2022 | 2,002 |
+| Raydium CP-Swap pool creation / swap | 2,414 / 2,207 |
+
+On the documented macOS arm64 host, 10,000 single-threaded checks of a full Falcon frame averaged **197.04 µs**, or **5,075 checks/s**. This measures the verifier alone. The following cluster test measured actual finality for batches of 12,288 pre-signed transfers offered at 2,000 TPS.
+
+| Validators and run | Signature | Finalized | End-to-end TPS | Finality p50 / p95 |
+| --- | --- | ---: | ---: | ---: |
+| 3, original | Falcon-512 | 12,288 / 12,288 | 429.33 | 19.94 / 21.04 s |
+| 3, original | Ed25519 | 12,288 / 12,288 | 545.74 | 16.28 / 16.57 s |
+| 2, original | Falcon-512 | 11,612 / 12,288 | 236.40 | 46.07 / 48.29 s |
+| 2, original | Ed25519 | 12,288 / 12,288 | 333.87 | 26.54 / 30.57 s |
+| 2, retry queue raised to 16,384 | Falcon-512 | 12,288 / 12,288 | 343.70 | 31.37 / 33.29 s |
+| 2, retry queue raised to 16,384 | Ed25519 | 12,288 / 12,288 | 491.41 | 19.37 / 22.50 s |
+
+The missing Falcon transfers were traced to the sending RPC's retry queue. At its 10,000-entry limit, requests admitted after saturation received their first TPU send without a retained retry entry. A controlled rerun reproduced the missing retries. At 16,384 entries no requests overflowed in the repeated two-validator test. These are batch results on a local cluster. Finality varies with validator scheduling, network conditions, and workload. [Full test report and reproduction commands](quantana/VERIFICATION.md)
+
+```sh
+cargo test --locked -p quantana-sdk
+cargo test --locked -p solana-entry --lib
+npm test --prefix quantana/ts
 ```
 
-# Testing
+## Security scope and limits
 
-**Run the test suite:**
+| Surface | Protection and current scope |
+| --- | --- |
+| User signing | Falcon-512 for Quantana wallets, their native transfers and application calls, plus Quantana bridge and launchpad authorities that use Falcon wallets. |
+| Validator infrastructure | Agave's existing consensus and classical cryptography for identities, votes, gossip, shreds, and transport. |
+| Programs and keys | Standard programs can require a valid SVM signer. Some Quantana demo programs also require the top-level Falcon marker. Classic deployment paths use Ed25519. |
+| Browser | Local key derivation and signing. Vault data uses AES-256-GCM and PBKDF2-SHA-256. A session depends on the integrity of the browser and the served JavaScript. |
+| Bridge | A custodial, finalized-source test route with a trusted backend. The Solana side uses Ed25519. The faucet and bridge are for test assets. |
+| Validation | One- and three-validator local setups, browser flows, and separate Docker smoke tests. Sustained WAN operation and rolling upgrades across mixed validator versions remain unverified. |
 
-```bash
-$ ./cargo nextest run --profile ci  --cargo-profile ci --config-file .config/nextest.toml
-```
+Falcon account addresses are bound to their public keys. Recover with the original wallet file, backup, or recovery code. A new key changes the address. Quantana ships its own browser wallet and SDKs for this network.
 
-### Starting a local testnet
+## Further reading
 
-Start your own testnet locally, instructions are in the [online docs](https://docs.anza.xyz/clusters/benchmark).
+- [Build, local operations, and program deployment](quantana/README.md)
+- [Falcon, cluster, and performance verification](quantana/VERIFICATION.md)
+- [Launchpad and Raydium runbook](quantana/LAUNCHPAD.md)
+- [Browser, Explorer, RPC, and HTTPS setup](quantana/WEB.md)
+- [Custody and contract bridge modes](quantana/BRIDGE.md)
 
-### Accessing the remote development cluster
+## License and credits
 
-* `devnet` - stable public cluster for development accessible via
-devnet.solana.com. Runs 24/7. Learn more about the [public clusters](https://docs.anza.xyz/clusters)
-
-# Benchmarking
-
-First, install the nightly build of rustc. `cargo bench` requires the use of the
-unstable features only available in the nightly build.
-
-```bash
-$ rustup install nightly
-```
-
-Run the benchmarks:
-
-```bash
-$ cargo +nightly bench
-```
-
-# Release Process
-
-The release process for this project is described [here](RELEASE.md).
-
-# Code coverage
-
-To generate code coverage statistics:
-
-```bash
-$ scripts/coverage.sh
-$ open target/cov/lcov-local/index.html
-```
-
-Why coverage? While most see coverage as a code quality metric, we see it primarily as a developer
-productivity metric. When a developer makes a change to the codebase, presumably it's a *solution* to
-some problem.  Our unit-test suite is how we encode the set of *problems* the codebase solves. Running
-the test suite should indicate that your change didn't *infringe* on anyone else's solutions. Adding a
-test *protects* your solution from future changes. Say you don't understand why a line of code exists,
-try deleting it and running the unit-tests. The nearest test failure should tell you what problem
-was solved by that code. If no test fails, go ahead and submit a Pull Request that asks, "what
-problem is solved by this code?" On the other hand, if a test does fail and you can think of a
-better way to solve the same problem, a Pull Request with your solution would most certainly be
-welcome! Likewise, if rewriting a test can better communicate what code it's protecting, please
-send us that patch!
+The repository is based on [Agave](https://github.com/anza-xyz/agave) and distributed under [Apache-2.0](LICENSE). The demo pins [Raydium CP-Swap](https://github.com/raydium-io/raydium-cp-swap/tree/3d69122790e97cd6aff24e8ba95940793773f58c). The Explorer build uses the MIT-licensed [Solana Foundation Explorer](https://github.com/solana-foundation/explorer/tree/acbcdce9694c3664d232cb4fd795639aabe6414b), and the coin board retains its [MIT attribution](quantana/ts/web/BOARD-LICENSE). Related work includes [Anza's post-quantum research](https://solana.com/news/solana-is-going-post-quantum), [Blueshift Vector](https://github.com/blueshift-gg/vector), and [PQClean](https://github.com/PQClean/PQClean).

@@ -1,24 +1,47 @@
-# Quantana
+# Quantana operator and developer guide
 
-Quantana — локальная демонстрационная SVM-сеть на Agave 4.4.2 (upstream `1def29ed73e3b6ab84dae0a0df02658b412ae67a`). Первый запуск создаёт независимый genesis, леджер и ключи узла. Нативная монета сети — **QUANTANA**. Один QUANTANA равен 1 000 000 000 атомов. Формат JSON-RPC сохраняет поля `lamports` и методы `getBalance`, `requestAirdrop`, `sendTransaction`, `simulateTransaction` и `getTransaction`. [Релиз Agave](https://github.com/anza-xyz/agave/releases/tag/v4.4.2)
+See the [repository README](../README.md) for the architecture, Falcon authorization format, and security scope. Run the commands below from the repository root.
 
-## Запуск
+## Build prerequisites
 
-Выполняйте команды из корня форка. Нативной сборке нужны Rust 1.98.1, C/C++ toolchain, CMake и libclang. На macOS с Homebrew LLVM задайте пути к libclang, если сборка RocksDB не находит динамическую библиотеку.
+The pinned Rust version is 1.98.1. Install Git, a C/C++ toolchain, CMake, libclang, OpenSSL development headers, and `pkg-config`. Node.js 22.18+ builds the TypeScript SDK and web app. Python 3 runs the three-validator checks.
+
+Install the build dependencies on Debian or Ubuntu with `apt-get`.
 
 ```sh
-# Только для macOS с Homebrew LLVM, если требуется
+sudo apt-get update
+sudo apt-get install clang cmake git libclang-dev libssl-dev libudev-dev pkg-config
+```
+
+On macOS, install the Xcode Command Line Tools. If RocksDB cannot locate libclang with Homebrew LLVM, set the library paths below.
+
+```sh
 export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
 export DYLD_FALLBACK_LIBRARY_PATH="$LIBCLANG_PATH"
+```
 
+The application demos also need `cargo-build-sbf` and access to their pinned upstream sources. The verification report records the sBPF platform-tools version.
+
+## Single validator
+
+```sh
 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p agave-validator -p quantana \
   --bin solana-test-validator --bin quantana
 quantana/local/start.sh
 ```
 
-RPC доступен на `http://127.0.0.1:8899`, WebSocket — на `ws://127.0.0.1:8900`. Леджер сохраняется в `quantana-state/ledger`. Переменные `QTA_LEDGER_DIR`, `QTA_RPC_PORT`, `QTA_FAUCET_PORT`, `QTA_GOSSIP_PORT` и `QTA_DYNAMIC_PORTS` позволяют запустить отдельный экземпляр.
+RPC listens on `http://127.0.0.1:8899` and subscriptions use `ws://127.0.0.1:8900`. The ledger lives in `quantana-state/ledger`. Set `QTA_LEDGER_DIR`, `QTA_RPC_PORT`, `QTA_FAUCET_PORT`, `QTA_GOSSIP_PORT`, and `QTA_DYNAMIC_PORTS` together for a second instance.
 
-### Три валидатора с общим genesis
+Docker Compose provides the same single-node workflow in a container.
+
+```sh
+docker compose -f quantana/local/compose.yaml up --build -d
+docker compose -f quantana/local/compose.yaml ps
+```
+
+The named volume persists the ledger. Host RPC and WebSocket ports can be overridden with `QTA_DOCKER_RPC_PORT` and `QTA_DOCKER_WS_PORT`. Store wallet files in `/state` when using the CLI inside the container.
+
+## Three validators
 
 ```sh
 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked \
@@ -27,142 +50,142 @@ CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked \
 quantana/local/three-validators.sh init
 ```
 
-Запустите `quantana/local/three-validators.sh run 1` в отдельном терминале. Когда узел начнёт слушать gossip на `127.0.0.1:18300`, запустите в двух других терминалах ту же команду с номерами `2` и `3`. RPC-адреса по порядку — `127.0.0.1:28899`, `127.0.0.1:28901` и `127.0.0.1:28903`.
-
-`python3 quantana/local/check-three-validators.py` проверяет финализацию Falcon-переводов на всех узлах, штатно останавливает третий узел, отправляет перевод во время его простоя и перезапускает узел. Первые два узла держат около 75% стейка и продолжают финализацию. Проверка ждёт пропущенный блок с теми же байтами транзакции, совпадение балансов и возобновление голосования третьего узла. Снапшоты для стенда отключены.
-
-Данные и машиночитаемый отчёт `verification.json` сохраняются в `quantana-state/three-validators`. Укажите `QTA_CLUSTER_DIR` перед всеми командами, чтобы выбрать другой каталог. Команда `quantana/local/three-validators.sh stop N` штатно останавливает конкретный узел. В genesis уже пополнены два тестовых Falcon-кошелька.
-
-Для серверного стенда в [quantana/local/systemd](local/systemd) есть службы для трёх валидаторов, тестовой сети Solana и сайта. Они рассчитаны на checkout в `/opt/quantana`, исполняемые файлы в `/opt/quantana/bin` и существующий леджер в `quantana-state`. Запускайте их от выделенного пользователя `quantana`, которому принадлежит только состояние приложения. Службы ограничены loopback. Чтобы открыть сайт с другого компьютера, пробросьте порт сайта через SSH.
+Start `quantana/local/three-validators.sh run 1` in its own terminal. Once node 1 is listening on gossip port 18300, start nodes 2 and 3 in their own terminals with the same command and the corresponding number. All validators receive copies of the shared genesis. RPC binds to loopback on ports **28899**, **28901**, and **28903**.
 
 ```sh
-ssh -N -L 127.0.0.1:4173:127.0.0.1:4173 USER@SERVER
-# Open http://127.0.0.1:4173/ in the browser.
+python3 quantana/local/check-three-validators.py
 ```
 
-Серверные валидаторы создают полные снимки каждые 512 слотов и ограничивают недавнюю историю леджера. Малый лимит шредов доступен только при привязке к loopback, разрешённых локальных адресах и включённых снимках. Сохраните исходные леджеры отдельно, если нужна полная история до переноса.
+The verifier submits Falcon transfers and checks finalized bytes, block hashes, and balances on the three RPC servers. It stops validator 3, submits another transfer to the remaining cluster, restarts validator 3, and checks replay and voting. The active stake distribution is approximately 40%, 35%, and 25%, so the remaining nodes retain about 75%. Snapshots are disabled in this run.
 
-Для нагрузочного теста соберите TypeScript SDK и запустите обе серии на работающем стенде.
+State and `verification.json` live in `quantana-state/three-validators`. Set `QTA_CLUSTER_DIR` consistently to choose another cluster directory. `stop N` shuts down one validator. The default genesis funds two Falcon demonstration wallets. `QTA_GENESIS_ACCOUNTS` supplies an additional primordial-accounts YAML file before genesis creation.
+
+### Exact slot-zero supply
+
+Set `QTA_GENESIS_TREASURY` to the public address of the treasury to initialize a cluster with exactly **1,000,000,000 QUANTANA at slot zero**. This mode also needs `agave-ledger-tool`.
 
 ```sh
+CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p agave-ledger-tool --bin agave-ledger-tool
+```
+
+Use a fresh `QTA_CLUSTER_DIR`. The script computes baseline balances including stake, validator accounts, sysvars and precompile funding, allocates the remainder to the treasury, and verifies that the final ledger sums to `1,000,000,000,000,000,000` atoms. It writes the verified amount to `slot-zero-supply.atoms`. Circulating balances at later slots are reported by RPC.
+
+### Benchmark the cluster
+
+```sh
+npm ci --prefix quantana/ts
 npm run build --prefix quantana/ts
 node quantana/ts/bench-cluster.mjs 4096 3
 node quantana/ts/bench-cluster.mjs 12288 1 2000
 ```
 
-Аргументы указывают число переводов в прогоне, количество повторов на каждую схему и опциональную скорость подачи в TPS. Четвёртый аргумент `offline` запускает обе схемы только при отключённом третьем узле, а `offline-falcon` — только Falcon‑512 в этой конфигурации. Скрипт отправляет v1-переводы QUANTANA через RPC первого валидатора и регистрирует финализацию на втором. Он временно останавливает третий узел и возвращает его в сеть. Итоговый JSON и замеры по транзакциям сохраняются в каталогах `load-*` внутри `QTA_CLUSTER_DIR`.
+Arguments select the transactions per batch, repetitions per signature scheme, and an optional offered TPS. A fourth argument of `offline` runs both schemes with the third validator stopped. `offline-falcon` runs only Falcon-512 in that configuration. The runner temporarily stops and then restarts node 3. Use a disposable benchmark cluster.
 
-RPC первого узла хранит до 16 384 транзакций в очереди повторной отправки. Этот лимит покрывает весь нагрузочный прогон из 12 288 переводов даже при задержке финализации. Для контрольного запуска со штатным лимитом Agave укажите `QTA_RPC_RETRY_POOL_SIZE=10000 quantana/local/three-validators.sh run 1`.
+The sender is node 1's RPC and finality is observed through node 2. Reports are written under `QTA_CLUSTER_DIR` in `load-*` directories. The node 1 startup script defaults to a retry queue of 16,384 entries. To reproduce the control, start node 1 with `QTA_RPC_RETRY_POOL_SIZE=10000`. [Results and methodology](VERIFICATION.md)
 
-### Docker
+## Wallets and RPC
+
+`quantana send WALLET INSTRUCTIONS.json [--cosigner WALLET]` takes an array of instructions. Each element contains a base58 `program_id`, an `accounts` array with `address`, `signer`, and `writable` fields, and a `data` byte array. The CLI simulates with signature verification enabled and waits for confirmation.
+
+The Rust and TypeScript SDKs support the same wallet export format. Rust exposes `Wallet::generate` and `sign_transaction`. The signer accepts normal Solana instructions, a fresh blockhash, v1 `TransactionConfig`, Falcon wallets, and optional classical co-signers. Submit the resulting `VersionedTransaction` through the Agave RPC client.
+
+TypeScript exports `Wallet`, `signTransaction`, `Rpc`, and `transactionId`. Build with `npm run build --prefix quantana/ts` after `npm ci`. `Rpc.send` encodes the v1 transaction in base64. Use `maxSupportedTransactionVersion: 1` for RPC reads that return transactions. Standard RPC amounts use the `lamports` field. Quantana also supports `getBalance`, `requestAirdrop` on the local test validator, `simulateTransaction`, `sendTransaction`, and `getTransaction`. The web service exposes a narrower set through its own proxy.
+
+### TypeScript native transfer
+
+Use the running single-node test validator and run this example from the repository root after compiling the SDK.
 
 ```sh
-docker compose -f quantana/local/compose.yaml up --build -d
-docker compose -f quantana/local/compose.yaml ps
+(
+  cd quantana/ts
+  node --input-type=module <<'JS'
+import { AccountRole } from '@solana/kit';
+import { PublicKey, SystemProgram } from '@solana/web3.js';
+import { Rpc, Wallet, signTransaction } from './dist/sdk.js';
+
+const rpc = new Rpc('http://127.0.0.1:8899');
+const payer = Wallet.generate();
+const receiver = Wallet.generate();
+await rpc.airdrop(payer.address, 2_000_000_000);
+
+const transfer = SystemProgram.transfer({
+  fromPubkey: new PublicKey(payer.address),
+  toPubkey: new PublicKey(receiver.address),
+  lamports: 1_000_000_000n,
+});
+const wire = await signTransaction({
+  payer: payer.address,
+  wallets: [payer],
+  lifetime: await rpc.lifetime(),
+  instructions: [{
+    programAddress: transfer.programId.toBase58(),
+    accounts: [
+      { address: payer.address, role: AccountRole.WRITABLE_SIGNER },
+      { address: receiver.address, role: AccountRole.WRITABLE },
+    ],
+    data: transfer.data,
+  }],
+});
+
+const simulation = await rpc.simulate(wire);
+if (simulation.err) throw new Error(JSON.stringify(simulation.err));
+const signature = await rpc.send(wire);
+await rpc.confirm(signature);
+console.log({ signature, receiver: receiver.address });
+JS
+)
 ```
 
-Compose публикует RPC и WebSocket на loopback хоста. Порты хоста можно изменить переменными `QTA_DOCKER_RPC_PORT` и `QTA_DOCKER_WS_PORT`. Именованный том хранит леджер между запусками. Нативный CLI можно использовать с контейнерным RPC или запускать через `docker compose -f quantana/local/compose.yaml exec quantana quantana`. Для файлов кошельков внутри контейнера используйте путь под `/state`.
+## Deploy existing SVM programs
 
-Agave 4.4.2 под Linux требует доступ к `io_uring`. Compose применяет `seccomp=unconfined` только к демонстрационному контейнеру, поскольку профиль Docker по умолчанию блокирует вызовы `io_uring`.
-
-### Кошельки и перевод
-
-```sh
-mkdir -p quantana-state/wallets
-QTA=target/debug/quantana
-ALICE=$("$QTA" new-wallet quantana-state/wallets/alice.json)
-BOB=$("$QTA" new-wallet quantana-state/wallets/bob.json)
-"$QTA" airdrop "$ALICE" 5000000000
-"$QTA" transfer quantana-state/wallets/alice.json "$BOB" 1000000000
-"$QTA" balance "$BOB"
-```
-
-Ожидаемый баланс Bob — `1000000000`. Faucet выдаёт тестовые QUANTANA на Falcon-адрес. Команда `new-wallet` создаёт файл с правами `0600` и отказывается перезаписывать его. Rust и TypeScript понимают один формат файла. Ключи хранятся в JSON без шифрования.
-
-Команда `quantana send WALLET INSTRUCTIONS.json [--cosigner WALLET]` принимает массив инструкций. Каждая инструкция содержит `program_id` в base58, массив `accounts` с полями `address`, `signer`, `writable` и поле `data` с массивом байтов. CLI симулирует транзакцию с проверкой подписей и дожидается подтверждения.
-
-## SDK
-
-**Rust.** Добавьте `quantana-sdk` как path-зависимость из [quantana/sdk](sdk). `Wallet::generate` создаёт ключ. `sign_transaction` принимает обычные `solana_instruction::Instruction`, свежий blockhash, `TransactionConfig`, Falcon-кошельки и список явно указанных классических соавторов. Полученный `VersionedTransaction` отправляется стандартным `RpcClient`.
-
-**TypeScript.** Установите Node.js 22.18+ и выполните `npm ci --prefix quantana/ts`, затем `npm run build --prefix quantana/ts`. [SDK](ts/sdk.ts) экспортирует `Wallet`, `signTransaction`, `Rpc` и `transactionId`. `signTransaction` принимает обычные `Instruction` из Solana Kit. `Rpc.send` передаёт сериализованную транзакцию как base64. Используйте `maxSupportedTransactionVersion: 1` при чтении транзакций и блоков. При создании ATA через старые SPL-утилиты передавайте `allowOwnerOffCurve=true` для Falcon-владельцев.
-
-## Существующие SVM-программы
-
-Соберите исходный проект его штатным `cargo build-sbf` или `anchor build`. Для неизменяемого размещения в genesis используйте новый путь леджера и исходный program ID. Для размещения с возможностью обновления используйте `--upgradeable-program PROGRAM_ID PROGRAM.so UPGRADE_AUTHORITY`. Сохранение program ID сохраняет производные от него PDA.
+Build the program normally with `cargo build-sbf` or `anchor build`. Retain the program ID to keep derived addresses stable. On a fresh ledger, load an immutable program into genesis with `--bpf-program`.
 
 ```sh
 QTA_LEDGER_DIR=quantana-state/my-program quantana/local/start.sh \
   --bpf-program PROGRAM_ID path/to/program.so
 ```
 
-Для работающего леджера подходит штатный `solana --url http://127.0.0.1:8899 --keypair deployer.json program deploy path/to/program.so`. Заранее пополните баланс deployer через локальный faucet. Этот штатный путь использует классический ключ загрузчика. Falcon-кошельки вызывают уже размещённую программу через Quantana SDK. Для Anchor сохраните IDL, program ID и конструкторы инструкций, а отправку проводите через SDK Quantana.
+To keep an upgrade authority, use the test validator's `--upgradeable-program PROGRAM_ID PROGRAM.so UPGRADE_AUTHORITY` option. For a running local validator, the standard loader path uses a funded test Ed25519 deployer.
 
-### Сквозной демонстрационный прогон
+```sh
+solana --url http://127.0.0.1:8899 --keypair deployer.json program deploy path/to/program.so
+```
 
-Нужны Node.js 22.18+, `cargo-build-sbf`, Git и доступ к репозиторию Raydium. Проверенная версия platform-tools — v1.54. Скрипт собирает Anchor-программу, загружает Raydium CP-Swap по SHA `3d69122790e97cd6aff24e8ba95940793773f58c` и собирает штатную конфигурацию `localnet` с локальным Falcon-администратором. Исходники и лицензия Apache-2.0 остаются в checkout Raydium. Сборка не копирует состояние Solana mainnet. [Raydium CP-Swap и лицензия](https://github.com/raydium-io/raydium-cp-swap/tree/3d69122790e97cd6aff24e8ba95940793773f58c)
+For Anchor clients, keep the program ID and IDL, construct instructions with the existing client, then sign and submit them through Quantana. Falcon owners are off-curve. Legacy SPL ATA helpers require `allowOwnerOffCurve: true` for their token accounts. Program audits should include transactions with the final authorization instruction visible through the instructions sysvar.
+
+### End-to-end demo
+
+The [demo builder](demos/build.sh) builds the Anchor fixture and [Raydium CP-Swap](https://github.com/raydium-io/raydium-cp-swap/tree/3d69122790e97cd6aff24e8ba95940793773f58c) with the local configuration. The verification used sBPF platform-tools v1.54.
 
 ```sh
 quantana/demos/build.sh
 
-# Терминал 1. Порты 8899 и 8900 должны быть свободны.
+# Terminal 1
 QTA_DEMO_ASSETS="$PWD/quantana-state/assets" \
 QTA_LEDGER_DIR=quantana-state/demo-a quantana/local/start.sh
 
-# Терминал 2. Независимый genesis и леджер для назначения моста.
-QTA_DEMO_ASSETS="$PWD/quantana-state/assets" QTA_LEDGER_DIR=quantana-state/demo-b \
-QTA_RPC_PORT=18999 QTA_FAUCET_PORT=19900 QTA_GOSSIP_PORT=8200 QTA_DYNAMIC_PORTS=8200-8250 \
-  quantana/local/start.sh
+# Terminal 2
+QTA_DEMO_ASSETS="$PWD/quantana-state/assets" \
+QTA_LEDGER_DIR=quantana-state/demo-b QTA_RPC_PORT=18999 QTA_FAUCET_PORT=19900 \
+QTA_GOSSIP_PORT=8200 QTA_DYNAMIC_PORTS=8200-8250 quantana/local/start.sh
 
-# Терминал 3
+# Terminal 3
 QTA_AMM_WALLET="$PWD/quantana-state/assets/amm-admin.json" npm run demo --prefix quantana/ts
 ```
 
-Сценарий проверяет перевод QUANTANA, отклонение испорченной подписи и Ed25519-подстановки через симуляцию и TPU, повторную подпись уже исполненного сообщения, выпуск и переводы SPL Token и Token‑2022, Anchor-счё­тчик, PDA/CPI, пул Raydium и обмен между двумя типами токенов. Mock bridge сжигает токены в исходной сети. Доверенный релеер читает финализированную запись и подписывает выпуск в сети назначения. PDA-квитанция предотвращает повторный выпуск для той же записи.
+The demo exercises Falcon transfers, rejecting malformed frames and Ed25519 substitution, duplicate message detection, SPL and Token-2022 mint and transfer operations, Anchor, PDA/CPI, CP-Swap, and a test burn-and-mint relay. The relay reads a finalized burn record and signs a corresponding mint on the second ledger. A PDA receipt makes each record single-use.
 
-## Launchpad с миграцией в Raydium
+## Server deployment
 
-[Инструкция для локального launchpad](LAUNCHPAD.md) описывает выпуск токена, торговлю по bonding curve, миграцию в Raydium CP‑Swap, свопы за wrapped QUANTANA и возврат в нативную монету. Пользовательские транзакции CLI подписываются Falcon‑512.
+The systemd units expect a checkout in `/opt/quantana`, binaries under `/opt/quantana/bin`, initialized ledgers, and the dedicated `quantana` service account. Keep RPC listeners on loopback. The server units configure snapshots and limited ledger history. An SSH tunnel can forward a private web instance. [Systemd units](local/systemd) · [Reverse proxy and HTTPS setup](WEB.md#https-and-optional-app-subdomains)
 
-## Веб-интерфейс
+```sh
+ssh -N -L 127.0.0.1:4173:127.0.0.1:4173 USER@SERVER
+```
 
-[Quantana Coin Board](WEB.md) показывает рынки launchpad и включает браузерный Falcon-кошелёк с паролем и зашифрованной копией.
-
-## Двусторонний тестовый мост
-
-[Мост Solana ↔ Quantana](BRIDGE.md) блокирует тестовый SPL-токен и выплачивает нативные QUANTANA из резерва, а при возврате QUANTANA разблокирует SPL. Сторона Quantana использует Falcon‑512.
-
-## Архитектура и совместимость
-
-[SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) даёт лимит 4096 байт и позволяет сохранить существующие QUIC, фрагментацию леджера, PoH, RPC и SVM-путь. Falcon-512 padded требует 897 байт открытого ключа и 666 байт доказательства. ML‑DSA‑44 требует 1312 и 2420 байт соответственно. Поэтому Falcon помещается в одну транзакцию с двумя подписантами и оставляет место прикладным инструкциям. Anza опубликовала прототип PQ-кластера и подход к регистрации резервных ключей. Blueshift Vector проверяет Falcon и ML‑DSA в программе SVM и использует PDA для CPI. Quantana проверяет Falcon на уровне валидатора, поэтому приложение видит обычный `is_signer` исходного аккаунта. Rust использует PQClean через `pqcrypto-falcon`, TypeScript — `@noble/post-quantum`. [Прототип Anza](https://solana.com/news/solana-is-going-post-quantum), [эксперимент Falcon в Anza SDK](https://github.com/anza-xyz/solana-sdk/actions/runs/21565395301), [Vector](https://github.com/blueshift-gg/vector), [Blueshift Falcon verifier](https://github.com/blueshift-gg/solana-falcon512)
-
-- **Адрес.** `SHA-256("quantana:falcon512:address:v1" || public_key)`. Генерация выбирает ключ, чей digest лежит вне кривой Ed25519. При проверке этот же вывод привязывает все 897 байт ключа к конкретному слоту подписанта. Строгий классический верификатор отклоняет такой адрес.
-- **Формат.** Последняя инструкция v1 обращается к зарезервированной программе авторизации и не передаёт ей аккаунты. Данные начинаются с ASCII `QF01`, затем идут одна или две записи `u8 signer_index || public_key[897] || padded_signature[666]`, отсортированные по индексу. Остальные инструкции сохраняют позиции и аккаунты.
-- **Подпись.** В байтах сообщения v1 обнуляются только 666 байт каждой подписи Falcon. Falcon подписывает `SHA-256("quantana:falcon512:transaction:v1" || canonical_v1_message)`. Сообщение связывает blockhash, флаги, адреса, лимиты и байты всех прикладных инструкций.
-- **Идентификаторы и повторы.** Слот Falcon в 64-байтовом массиве подписей содержит `SHA-512("quantana:falcon512:proof:v1" || signing_digest || signer_record)`. Это сохраняет форму идентификатора для PoH, подписок и RPC. Для кэша исполненных транзакций применяется стандартный хеш сообщения Agave от канонических байтов. Случайная повторная подпись того же сообщения не даёт выполнить его ещё раз. При обычном blockhash намеренно повторяемая операция получает новый blockhash или изменённые данные.
-- **Смешанные транзакции.** Явный Ed25519-соавтор подписывает полное сообщение с готовыми Falcon-доказательствами. Кривая остаётся допустимой только для адресов, для которых подходит обычный Ed25519-подписант. Legacy/v0 и обычные v1 транзакции сохраняют классическую проверку.
-- **Исполнение.** Последняя служебная инструкция проверяет форму кадра при исполнении. Криптографию проверяют вход TPU, RPC preflight, Bank и ledger replay. Программы получают прежние `AccountInfo`, флаги доступа, CU, PDA, CPI и sBPF. Служебная инструкция видна программам через sysvar инструкций. Прикладная авторизация опирается на `is_signer`; содержимое доказательств может меняться при повторной подписи.
-
-### Изменённые компоненты Agave
-
-| Компонент | Изменение |
-|---|---|
-| `perf` | Проверяет Ed25519 и Falcon на входе TPU |
-| `entry` | Проверяет подписи в записях при воспроизведении леджера |
-| `runtime` | Применяет общий проверяющий код при полной проверке Bank |
-| `runtime-transaction` | Вычисляет канонический хеш для банковского пути и RPC |
-| `rpc` | Проверяет бинарное сообщение в `sendTransaction` и `simulateTransaction` |
-| `precompiles`, `reserved-account-keys` | Регистрируют и резервируют служебную инструкцию |
-| `test-validator` | Включает проверку при запуске существующего леджера |
-
-### Границы MVP
-
-- Falcon защищает внешнюю авторизацию Falcon-кошельков. В тестах это плательщик комиссии, владелец SPL/Token‑2022, администратор AMM и релеер моста. Консенсус, валидаторские голоса, shreds, gossip и транспорт сохраняют классическую криптографию Agave. Ключ faucet и штатный Ed25519 deployer тоже классические.
-- Стенд проверяется локально в одноузловом режиме и с тремя валидаторами. Замер TPS относится к одноузловому режиму. Межверсионный rollout и нагрузка через WAN в измерения не входили.
-- Максимум два Falcon-подписанта и 4096 байт. Транзакция использует v1 без ALT и требует резервировать одну инструкцию и один адрес программы. Falcon-проверка происходит до SVM и отдельно от Compute Units исполняемой программы.
-- Адрес фиксирован открытым ключом. Выдача, резервное копирование и ротация ключей остаются на стороне клиента. Поддержка пользовательских кошельков пока представлена CLI и SDK.
-- Mock bridge доверяет оператору и использует тестовые токены. Проверка записи другой цепи выполняется релеером, а контракт назначения проверяет авторизацию оператора и уникальность квитанции.
-
-## Замеры и проверки
-
-См. [протокол проверки](VERIFICATION.md).
+| Runbook | Contents |
+| --- | --- |
+| [Launchpad](LAUNCHPAD.md) | Deployment, trading, migration, and fees. |
+| [Web](WEB.md) | Browser wallet, Explorer, HTTPS, and metadata. |
+| [Bridge](BRIDGE.md) | Localnet custody, per-order deposits, fee sponsorship, and contract demo. |
+| [Verification](VERIFICATION.md) | Compatibility, batch throughput, latency, and retry investigation. |
