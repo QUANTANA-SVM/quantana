@@ -7,6 +7,8 @@ export const QTA_RATIO = 1000n;
 export const BRIDGE_CAP = 2_000_000n;
 export const MAX_CUSTODY_CAPACITY = 1_000_000_000n * 10n ** BigInt(BRIDGE_DECIMALS);
 export const QUANTANA_TRANSFER_FEE = 5_000n;
+export const BRIDGE_DEPOSIT_WINDOW_MS = 15 * 60_000;
+export const BRIDGE_POLL_MS = 5_000;
 
 export const bridgePda = (program, ...seeds) => PublicKey.findProgramAddressSync(seeds.map(seed =>
     seed instanceof PublicKey ? seed.toBuffer() : Buffer.from(seed)), program)[0];

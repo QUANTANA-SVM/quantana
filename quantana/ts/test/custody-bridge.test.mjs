@@ -1,9 +1,39 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AccountRole } from '@solana/kit';
+import { ExtensionType, MintLayout, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, getMintLen } from '@solana/spl-token';
+import { PublicKey } from '@solana/web3.js';
 import { Wallet, signTransaction, transactionId } from '../dist/sdk.js';
 import { bridgeDepositInstructions } from '../web/bridge-deposit.mjs';
-import { nativeDeposit } from '../web/bridge-service.mjs';
+import { bridgeTokenProgram, nativeDeposit } from '../web/bridge-service.mjs';
+
+test('mainnet accepts ordinary SPL and metadata-only Token-2022 mints', () => {
+    function mintAccount(owner, extension, fields = {}) {
+        const data = Buffer.alloc(extension === undefined ? MintLayout.span : getMintLen([extension]));
+        MintLayout.encode({ mintAuthorityOption: 0, mintAuthority: PublicKey.default,
+            supply: 10n, decimals: 6, isInitialized: true, freezeAuthorityOption: 0, freezeAuthority: PublicKey.default,
+            ...fields }, data);
+        if (extension !== undefined) {
+            data.writeUInt8(1, 165);
+            data.writeUInt16LE(extension, 166);
+            data.writeUInt16LE(data.length - 170, 168);
+        }
+        return { owner, data };
+    }
+    const mint = PublicKey.unique();
+    const legacy = mintAccount(TOKEN_PROGRAM_ID);
+    const metadata = mintAccount(TOKEN_2022_PROGRAM_ID, ExtensionType.MetadataPointer);
+    assert.equal(bridgeTokenProgram(mint, legacy, true), TOKEN_PROGRAM_ID);
+    assert.equal(bridgeTokenProgram(mint, metadata, true), TOKEN_2022_PROGRAM_ID);
+    assert.throws(() => bridgeTokenProgram(mint, legacy, false), /Unsupported Solana mint owner/);
+    assert.throws(() => bridgeTokenProgram(mint, metadata, false), /Unsupported Solana mint configuration/);
+    for (const info of [mintAccount(TOKEN_PROGRAM_ID, undefined, { decimals: 9 }),
+        mintAccount(TOKEN_PROGRAM_ID, undefined, { mintAuthorityOption: 1 }),
+        mintAccount(TOKEN_PROGRAM_ID, undefined, { freezeAuthorityOption: 1 }),
+        mintAccount(TOKEN_2022_PROGRAM_ID, ExtensionType.TransferFeeConfig)]) {
+        assert.throws(() => bridgeTokenProgram(mint, info, true), /Unsupported Solana mint configuration/);
+    }
+});
 
 test('reads the v1 Falcon deposit and rejects a different order, amount or vault', async () => {
     const sender = Wallet.generate();

@@ -2,13 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDownUp, ArrowRight, Check, Copy, Layers3, ShieldCheck } from 'lucide-react';
 import { Buffer } from 'buffer';
 import { PublicKey } from '@solana/web3.js';
-import { BRIDGE_DECIMALS, QTA_RATIO, QUANTANA_TRANSFER_FEE } from '../bridge-instructions.mjs';
+import { BRIDGE_DECIMALS, BRIDGE_POLL_MS, QTA_RATIO, QUANTANA_TRANSFER_FEE } from '../bridge-instructions.mjs';
 import { addressDepositScope, authorize, bridgeOrderId, bridgeScope } from './proofs.mjs';
 import { bridgeDepositInstructions } from './bridge-deposit.mjs';
 import quantanaLogo from './quantana-logo.webp';
 
 const TOKEN = 10n ** BigInt(BRIDGE_DECIMALS);
-const networkName = { solana: 'Solana localnet', quantana: 'Quantana Mainnet' };
 const assetSymbol = 'QUANTANA';
 const destination = source => source === 'solana' ? 'quantana' : 'solana';
 const minimum = (a, b) => a < b ? a : b;
@@ -41,7 +40,7 @@ function CopyValue({ value, label }) {
     }}>{short(value)} {copied ? <Check size={13}/> : <Copy size={13}/>}</button>;
 }
 
-function NetworkAsset({ network, address, title, addressDeposit, children }) {
+function NetworkAsset({ network, networkName, address, title, addressDeposit, children }) {
     return <div className="bridge-asset">
         <div className="bridge-asset-header">
             {network === 'solana' ? <Layers3 className="bridge-asset-icon" size={30} aria-hidden="true"/>
@@ -53,7 +52,7 @@ function NetworkAsset({ network, address, title, addressDeposit, children }) {
     </div>;
 }
 
-function TransferStatus({ transfer, working, wallet, retry, reset }) {
+function TransferStatus({ transfer, networkName, working, wallet, retry, reset }) {
     const { source, stage, amount, record, sourceSignature, destinationSignature, depositWallet, expectedAtoms, expiresAt } = transfer;
     const isComplete = stage === 'complete';
     const stopped = terminal.includes(stage);
@@ -63,10 +62,10 @@ function TransferStatus({ transfer, working, wallet, retry, reset }) {
         <h2>{isComplete ? 'Transfer complete' : waiting ? 'Send your deposit' : stage === 'review' ? 'Transfer needs review' : stage === 'expired' ? 'Deposit address expired' : stage === 'failed' ? 'Deposit failed' : 'Transfer in progress'}</h2>
         <p>{display(BigInt(amount))} {assetSymbol} ({networkName[source]}) → {display(BigInt(amount))} {assetSymbol} ({networkName[destination(source)]})</p>
         {waiting && <div className="bridge-deposit">
-            <p>Send exactly <strong>{display(BigInt(expectedAtoms))} {assetSymbol}</strong> on Solana localnet to this wallet.</p>
+            <p>Send exactly <strong>{display(BigInt(expectedAtoms))} {assetSymbol}</strong> on {networkName.solana} to this wallet.</p>
             <span className="mono">{depositWallet}</span>
             <CopyValue value={depositWallet} label="deposit wallet"/>
-            <p className="muted small">Send before {new Date(expiresAt).toLocaleTimeString('en-US', { timeZoneName: 'short' })}. The bridge pays the SOL fee to collect your deposit.</p>
+            <p className="muted small">Send early enough for the bridge to verify finality by {new Date(expiresAt).toLocaleTimeString('en-US', { timeZoneName: 'short' })}. The bridge pays the SOL fee to collect your deposit.</p>
         </div>}
         <ol className="bridge-steps">
             <li data-done={sourceLocked}><div><strong>Lock on {networkName[source]}</strong><span>{working ? 'Submitting transaction…' : sourceLocked ? 'Finalized' : waiting ? 'Waiting for your deposit' : stopped ? 'Stopped' : stage === 'source-confirming' ? 'Waiting for finality' : 'Checking for the source transaction'}</span></div>{sourceSignature && <CopyValue value={sourceSignature} label="source transaction"/>}</li>
@@ -96,6 +95,8 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
     const amount = input ? (() => { try { return atoms(input, BRIDGE_DECIMALS); } catch { return 0n; } })() : 0n;
     const spendable = balance > QUANTANA_TRANSFER_FEE ? (balance - QUANTANA_TRANSFER_FEE) / QTA_RATIO : 0n;
     const awaitingMint = route?.mode === 'awaiting-mint';
+    const mainnet = route?.solanaNetwork === 'mainnet';
+    const networkName = { solana: mainnet ? 'Solana Mainnet' : 'Solana localnet', quantana: 'Quantana Mainnet' };
     const addressDeposit = Boolean(route?.depositAddresses);
     const fromSolana = source === 'solana';
     const recipient = addressDeposit && !fromSolana ? recipientInput.trim() : null;
@@ -124,7 +125,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
             }
         };
         update();
-        const timer = setInterval(update, 5000);
+        const timer = setInterval(update, BRIDGE_POLL_MS);
         return () => { cancelled = true; clearInterval(timer); };
     }, []);
 
@@ -152,7 +153,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
             } catch (err) {
                 if (!cancelled) setError(prettyError(err));
             }
-            if (!cancelled) timer = setTimeout(poll, 1800);
+            if (!cancelled) timer = setTimeout(poll, BRIDGE_POLL_MS);
         };
         poll();
         return () => { cancelled = true; clearTimeout(timer); };
@@ -210,15 +211,16 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                 <div><dt>Maximum route capacity</dt><dd>{display(BigInt(route.capacityAtoms))} QUANTANA</dd></div>
                 <div><dt>Solana token</dt><dd>{assetSymbol}</dd></div>
                 <div><dt>Solana mint</dt><dd>Awaiting configuration</dd></div>
+                {route.depositWindowSeconds && <div><dt>Deposit window</dt><dd>{route.depositWindowSeconds / 60} minutes</dd></div>}
             </dl>
         </div>
     </section>;
 
     return <section className="bridge-page" aria-labelledby="bridge-title">
-        <header className="bridge-heading"><h1 id="bridge-title">Bridge</h1><span>Local test mode</span></header>
+        <header className="bridge-heading"><h1 id="bridge-title">Bridge</h1>{route && !mainnet && <span>Local test mode</span>}</header>
         <div className="bridge-layout">
             <section className="panel bridge-main" aria-label="Bridge transfer">
-                {transfer ? <TransferStatus transfer={transfer} working={working} wallet={wallet} retry={() => submit(transfer)} reset={() => {
+                {transfer ? <TransferStatus transfer={transfer} networkName={networkName} working={working} wallet={wallet} retry={() => submit(transfer)} reset={() => {
                     setSource(destination(transfer.source)); setInput(''); setError(''); save(null);
                 }}/>
                     : review && wallet ? <div className="bridge-review">
@@ -230,18 +232,18 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                             {(!fromSolana || !addressDeposit || route.solanaFeePayer) && <div><dt>{fromSolana && addressDeposit ? 'Deposit collection fee payer' : 'Source fee payer'}</dt><dd>{fromSolana ? route.solanaFeePayer ?? address(source) : address(source)}</dd></div>}
                             <div><dt>Bridge fee</dt><dd>{display(bridgeFee)} {assetSymbol}</dd></div>
                         </dl>
-                        <p className="muted small">{fromSolana ? addressDeposit ? 'Falcon‑512 authorizes a deposit address for this transfer. Send the localnet token from your Solana wallet.' : 'Falcon‑512 authorizes the QUANTANA payout after the Solana deposit finalizes.' : 'Your Falcon wallet signs the native QUANTANA deposit and pays the Quantana network fee.'}</p>
+                        <p className="muted small">{fromSolana ? addressDeposit ? `Falcon‑512 authorizes a deposit address for this transfer. Send your tokens from a wallet on ${networkName.solana}.` : 'Falcon‑512 authorizes the QUANTANA payout after the Solana deposit finalizes.' : 'Your Falcon wallet signs the native QUANTANA deposit and pays the Quantana network fee.'}</p>
                         <div className="bridge-review-actions"><button className="secondary" type="button" onClick={() => setReview(false)}>Edit</button><button type="button" className="primary" disabled={!canReview || working} onClick={() => submit({
                             wallet: wallet.address, source, amount: amount.toString(), addressDeposit: addressDeposit && fromSolana, recipient,
                             nonce: crypto.getRandomValues(new BigUint64Array(1))[0].toString(),
                         })}>{source === 'solana' ? 'Authorize with Falcon‑512' : 'Sign with Falcon‑512'} <ArrowRight size={16}/></button></div>
                     </div>
                         : <form className="bridge-form" onSubmit={startReview}>
-                            <NetworkAsset network={source} address={address(source)} title="From" addressDeposit={addressDeposit}>
+                            <NetworkAsset network={source} networkName={networkName} address={address(source)} title="From" addressDeposit={addressDeposit}>
                                 <label className="amount-box bridge-input"><span>{bridgeFee ? 'Amount before bridge fee' : 'Amount to send'}</span><strong><input aria-label="Bridge amount" placeholder="0.00" value={input} inputMode="decimal" onChange={event => setInput(event.target.value)}/><span>{assetSymbol}</span></strong></label>
                             </NetworkAsset>
                             <button className="icon-btn bridge-switch" type="button" aria-label="Reverse bridge direction" onClick={() => { setSource(target); setInput(''); setError(''); }}><ArrowDownUp size={18}/></button>
-                            <NetworkAsset network={target} address={address(target)} title="To" addressDeposit={addressDeposit}>
+                            <NetworkAsset network={target} networkName={networkName} address={address(target)} title="To" addressDeposit={addressDeposit}>
                                 <div className="bridge-output"><span>You receive</span><strong>{amount ? display(amount) : '0.00'} <small>{assetSymbol}</small></strong></div>
                                 {addressDeposit && !fromSolana && <label className="bridge-recipient">
                                     <span>Solana recipient wallet</span>
@@ -263,14 +265,14 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                 <h2>Route details</h2>
                 <dl className="review-rows">
                     <div><dt>Rate</dt><dd>1:1</dd></div>
-                    <div><dt>Token program</dt><dd>Token-2022</dd></div>
-                    {route && <div><dt>Solana localnet mint</dt><dd><CopyValue value={route.mint} label="Solana localnet mint"/></dd></div>}
+                    <div><dt>Token program</dt><dd>{route?.solanaTokenProgram === 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' ? 'SPL Token' : 'Token-2022'}</dd></div>
+                    {route && <div><dt>{networkName.solana} mint</dt><dd><CopyValue value={route.mint} label="Solana mint"/></dd></div>}
                     <div><dt>Route capacity</dt><dd>{route?.capacityAtoms ? `${display(BigInt(route.capacityAtoms))} QUANTANA` : '—'}</dd></div>
                     <div><dt>Available to receive</dt><dd>{route?.forwardAvailableAtoms ? `${display(BigInt(route.forwardAvailableAtoms))} QUANTANA` : '—'}</dd></div>
                     <div><dt>Available to redeem</dt><dd>{route?.reverseAvailableAtoms ? `${display(BigInt(route.reverseAvailableAtoms))} ${assetSymbol}` : '—'}</dd></div>
                 </dl>
                 <p>The Quantana backend holds both reserves. It waits for the source transaction to finalize before paying out QUANTANA on the destination network.</p>
-                <div className="bridge-auth"><ShieldCheck size={16}/><span>Quantana · Falcon‑512<br/>Solana localnet · Ed25519</span></div>
+                <div className="bridge-auth"><ShieldCheck size={16}/><span>Quantana · Falcon‑512<br/>{networkName.solana} · Ed25519</span></div>
             </aside>
         </div>
     </section>;

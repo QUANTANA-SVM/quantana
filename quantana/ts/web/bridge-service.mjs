@@ -6,10 +6,12 @@ import { AccountRole, createSolanaRpc, getBase58Decoder, getCompiledTransactionM
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import {
     createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAccount,
-    getAssociatedTokenAddressSync, getMint, TokenAccountNotFoundError, TOKEN_2022_PROGRAM_ID,
+    ExtensionType, getAssociatedTokenAddressSync, getExtensionTypes, TOKEN_2022_PROGRAM_ID,
+    TOKEN_PROGRAM_ID, unpackAccount, unpackMint,
 } from '@solana/spl-token';
 import { AUTHORIZATION_PROGRAM, Rpc, signTransaction, transactionId, Wallet } from '../dist/sdk.js';
-import { BRIDGE_CAP, BRIDGE_DECIMALS, MAX_CUSTODY_CAPACITY, QTA_RATIO, QUANTANA_TRANSFER_FEE } from '../bridge-instructions.mjs';
+import { BRIDGE_CAP, BRIDGE_DECIMALS, BRIDGE_DEPOSIT_WINDOW_MS, BRIDGE_POLL_MS,
+    MAX_CUSTODY_CAPACITY, QTA_RATIO, QUANTANA_TRANSFER_FEE } from '../bridge-instructions.mjs';
 import { addressDepositScope, BRIDGE_MEMO_PROGRAM as memoProgram, bridgeMemo, bridgeOrderId, bridgeScope } from './proofs.mjs';
 
 const finality = 'finalized';
@@ -17,18 +19,32 @@ const systemProgram = SystemProgram.programId.toBase58();
 const messageDecoder = getCompiledTransactionMessageDecoder();
 const key = value => new PublicKey(value);
 const publicKey = value => key(value).toBase58();
-const token = TOKEN_2022_PROGRAM_ID;
-const ata = (mint, owner) => getAssociatedTokenAddressSync(mint, owner, false, token);
+const solanaMainnetGenesis = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
+const ata = (mint, owner, token) => getAssociatedTokenAddressSync(mint, owner, false, token);
 const memo = id => ({ programId: key(memoProgram), keys: [], data: Buffer.from(bridgeMemo(id)) });
-const depositLifetimeMs = 20 * 60_000;
 
 function fail(status, message) {
     throw Object.assign(new Error(message), { status });
 }
 
 function rpcUrl(url) {
-    if (!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(url)) throw new Error('The test bridge requires loopback RPCs');
+    if (!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(url)) throw new Error('The bridge requires loopback RPC endpoints');
     return url;
+}
+
+export function bridgeTokenProgram(mint, info, mainnet) {
+    const token = info?.owner;
+    if (!token?.equals(TOKEN_2022_PROGRAM_ID) && !(mainnet && token?.equals(TOKEN_PROGRAM_ID))) {
+        throw new Error('Unsupported Solana mint owner');
+    }
+    const state = unpackMint(mint, info, token);
+    const extensions = getExtensionTypes(state.tlvData);
+    if (!state.isInitialized || state.decimals !== BRIDGE_DECIMALS || state.mintAuthority || state.freezeAuthority
+        || extensions.some(extension => !mainnet ||
+            (extension !== ExtensionType.MetadataPointer && extension !== ExtensionType.TokenMetadata))) {
+        throw new Error('Unsupported Solana mint configuration');
+    }
+    return token;
 }
 
 const positiveAtoms = /^[1-9]\d{0,15}$/;
@@ -146,42 +162,49 @@ async function addressDepositSettings(state, config, db) {
 async function connect(state, genesis) {
     const read = async file => JSON.parse(await readFile(join(state, file), 'utf8'));
     const config = await read('config.json');
+    const mainnet = config.solanaNetwork === 'mainnet';
+    if (mainnet && (!config.addressDeposits || !config.solanaFeePayer)) {
+        throw new Error('Solana Mainnet requires deposit addresses and a dedicated SOL fee payer');
+    }
     const capacity = routeCapacity(config.capacityAtoms);
     const spl = new Rpc(rpcUrl(config.solana));
     const native = new Rpc(rpcUrl(config.quantana));
     const nativeBalances = createSolanaRpc(native.url);
-    const chain = new Connection(spl.url, 'confirmed');
+    const chain = new Connection(spl.url, {
+        commitment: 'confirmed', disableRetryOnRateLimit: true,
+        fetch: (url, options) => fetch(url, { ...options, signal: AbortSignal.timeout(8_000) }),
+    });
     const [solanaGenesis, quantanaGenesis] = await Promise.all([
         spl.request('getGenesisHash'), native.request('getGenesisHash'),
     ]);
     if (solanaGenesis !== config.solanaGenesis || quantanaGenesis !== genesis
-        || quantanaGenesis !== config.quantanaGenesis || solanaGenesis === quantanaGenesis) throw new Error('Unexpected bridge genesis');
+        || quantanaGenesis !== config.quantanaGenesis || solanaGenesis === quantanaGenesis
+        || mainnet !== (solanaGenesis === solanaMainnetGenesis)) throw new Error('Unexpected bridge genesis');
 
     const classic = async name => Keypair.fromSecretKey(Uint8Array.from(await read(`${name}-keypair.json`)));
     const [operator, demo, falcon, solanaFeePayer] = await Promise.all([
-        classic('solana-operator'), classic('solana-user'), read('qta-operator.json').then(value => Wallet.import(value)),
+        classic('solana-operator'), mainnet ? null : classic('solana-user'), read('qta-operator.json').then(value => Wallet.import(value)),
         config.solanaFeePayer == null ? null : classic('solana-fee-payer'),
     ]);
     if (solanaFeePayer && solanaFeePayer.publicKey.toBase58() !== config.solanaFeePayer) {
         throw new Error('Configured Solana fee payer does not match the signer');
     }
     const mint = key(config.mint);
-    const vault = ata(mint, operator.publicKey);
-    const holding = ata(mint, demo.publicKey);
-    const mintState = await getMint(chain, mint, finality, token);
-    if (mintState.decimals !== BRIDGE_DECIMALS || mintState.mintAuthority || mintState.freezeAuthority || mintState.tlvData.length) {
-        throw new Error('Unexpected test mint settings');
-    }
+    const token = bridgeTokenProgram(mint, await chain.getAccountInfo(mint, finality), mainnet);
+    const vault = ata(mint, operator.publicKey, token);
+    const holding = demo ? ata(mint, demo.publicKey, token) : null;
     const route = {
         mint: mint.toBase58(), solanaGenesis, quantanaGenesis, solanaVault: vault.toBase58(),
-        quantanaVault: falcon.address, testSolanaWallet: demo.publicKey.toBase58(),
+        quantanaVault: falcon.address, ...(demo ? { testSolanaWallet: demo.publicKey.toBase58() } : {
+            solanaNetwork: 'mainnet', solanaTokenProgram: token.toBase58(),
+        }),
     };
     const db = openJournal(join(state, 'orders.sqlite'), route);
     const deposits = await addressDepositSettings(state, config.addressDeposits, db).catch(error => {
         db.close();
         throw error;
     });
-    return { route, spl, native, nativeBalances, capacity, chain, vault, holding, mint, operator, demo, falcon, db, deposits, solanaFeePayer };
+    return { route, spl, native, nativeBalances, capacity, chain, vault, holding, mint, token, operator, demo, falcon, db, deposits, solanaFeePayer };
 }
 
 async function classicWire(rpc, payer, instructions, extraSigners = []) {
@@ -192,11 +215,11 @@ async function classicWire(rpc, payer, instructions, extraSigners = []) {
 }
 
 async function classicPayment(bridge, id, inbound, amount, recipient) {
-    const { spl, demo, operator, vault, holding, mint, solanaFeePayer } = bridge;
+    const { spl, demo, operator, vault, holding, mint, token, solanaFeePayer } = bridge;
     const signer = inbound ? demo : operator;
     const payer = solanaFeePayer ?? signer;
     const instructions = [];
-    const destination = recipient ? ata(mint, recipient) : holding;
+    const destination = recipient ? ata(mint, recipient, token) : holding;
     if (recipient) instructions.push(createAssociatedTokenAccountIdempotentInstruction(
         payer.publicKey, destination, recipient, mint, token,
     ));
@@ -206,7 +229,7 @@ async function classicPayment(bridge, id, inbound, amount, recipient) {
 }
 
 async function sweepDeposit(bridge, deposit, authority) {
-    const { operator, mint, vault, spl, solanaFeePayer } = bridge;
+    const { operator, mint, token, vault, spl, solanaFeePayer } = bridge;
     const payer = solanaFeePayer ?? operator;
     const origin = key(deposit.deposit_account);
     const instructions = [
@@ -214,7 +237,7 @@ async function sweepDeposit(bridge, deposit, authority) {
     ];
     if (deposit.fee_amount > 0) {
         const wallet = key(deposit.fee_wallet);
-        const destination = ata(mint, wallet);
+        const destination = ata(mint, wallet, token);
         instructions.push(createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, destination, wallet, mint, token));
         instructions.push(createTransferCheckedInstruction(
             origin, mint, destination, authority.publicKey, BigInt(deposit.fee_amount), BRIDGE_DECIMALS, [], token,
@@ -273,11 +296,11 @@ const minimum = (a, b) => a < b ? a : b;
 const nonnegative = value => value > 0n ? value : 0n;
 
 async function liquidity(bridge) {
-    const { route, capacity, chain, holding, vault, nativeBalances, db, deposits } = bridge;
+    const { route, capacity, chain, holding, vault, token, nativeBalances, db, deposits } = bridge;
     const { exposure, redeemable, pendingSpl, pendingNative, pendingNativeCount } = availability(db);
     const [{ value: nativeLamports }, demo, escrow] = await Promise.all([
         nativeBalances.getBalance(route.quantanaVault, { commitment: finality }).send({ abortSignal: AbortSignal.timeout(10_000) }),
-        getAccount(chain, holding, finality, token),
+        holding ? getAccount(chain, holding, finality, token) : { amount: 0n },
         getAccount(chain, vault, finality, token),
     ]);
     const nativeFees = (pendingNativeCount + 1n) * QUANTANA_TRANSFER_FEE;
@@ -333,7 +356,8 @@ export function bridgeService({ genesis, state, verify, serialize, pendingCapaci
     }
 
     async function status() {
-        if (pending !== null) return { mode: 'awaiting-mint', capacityAtoms: pending.toString() };
+        if (pending !== null) return { mode: 'awaiting-mint', capacityAtoms: pending.toString(),
+            depositWindowSeconds: BRIDGE_DEPOSIT_WINDOW_MS / 1000, pollSeconds: BRIDGE_POLL_MS / 1000 };
         const bridge = await client();
         const { route, capacity, deposits, solanaFeePayer } = bridge;
         const { exposure, redeemable, vaultAtoms, demoBalanceAtoms, forwardAvailableAtoms, reverseAvailableAtoms } = await liquidity(bridge);
@@ -359,7 +383,7 @@ export function bridgeService({ genesis, state, verify, serialize, pendingCapaci
     async function openDeposit(input) {
         requireActiveRoute();
         const bridge = await client();
-        const { route, deposits, db, mint, capacity } = bridge;
+        const { route, deposits, db, mint, token, capacity } = bridge;
         if (!deposits) fail(503, 'Deposit addresses are unavailable for this route.');
         const { wallet, amount, nonce } = orderInput(input);
         const terms = { ...route, depositFeeAtoms: deposits.feeAtoms, depositFeeWallet: deposits.feeWallet };
@@ -376,10 +400,10 @@ export function bridgeService({ genesis, state, verify, serialize, pendingCapaci
             fail(409, 'This amount exceeds the available bridge reserve.');
         }
         const { publicKey: owner } = depositSigner(deposits.secret, id);
-        const expiresAt = Date.now() + depositLifetimeMs;
+        const expiresAt = Date.now() + BRIDGE_DEPOSIT_WINDOW_MS;
         db.prepare(`INSERT INTO address_deposits (id, wallet, amount, fee_amount, fee_wallet, deposit_owner,
             deposit_account, expires_at, stage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'awaiting-deposit')`).run(
-            id, wallet, amount, Number(deposits.feeAtoms), deposits.feeWallet, owner.toBase58(), ata(mint, owner).toBase58(), expiresAt,
+            id, wallet, amount, Number(deposits.feeAtoms), deposits.feeWallet, owner.toBase58(), ata(mint, owner, token).toBase58(), expiresAt,
         );
         return receipt(null, db.prepare('SELECT * FROM address_deposits WHERE id = ?').get(id));
     }
@@ -439,24 +463,20 @@ export function bridgeService({ genesis, state, verify, serialize, pendingCapaci
             db.prepare('SELECT * FROM address_deposits WHERE id = ?').get(input.record));
     }
 
-    async function reconcileDeposit(bridge, deposit) {
-        const { db, deposits, chain, mint } = bridge;
+    async function reconcileDeposit(bridge, deposit, info) {
+        const { db, deposits, mint, token } = bridge;
         const stage = value => db.prepare('UPDATE address_deposits SET stage = ? WHERE id = ?').run(value, deposit.id);
         if (Date.now() >= deposit.expires_at) {
             stage('expired');
             return;
         }
+        if (!info) return;
         const authority = depositSigner(deposits.secret, deposit.id);
         if (authority.publicKey.toBase58() !== deposit.deposit_owner
-            || ata(mint, authority.publicKey).toBase58() !== deposit.deposit_account) {
+            || ata(mint, authority.publicKey, token).toBase58() !== deposit.deposit_account) {
             throw new Error('Deposit address does not match the signer');
         }
-        let account;
-        try { account = await getAccount(chain, key(deposit.deposit_account), finality, token); }
-        catch (error) {
-            if (error instanceof TokenAccountNotFoundError) return;
-            throw error;
-        }
+        const account = unpackAccount(key(deposit.deposit_account), info, token);
         const expected = BigInt(deposit.amount + deposit.fee_amount);
         if (!account.owner.equals(authority.publicKey) || !account.mint.equals(mint) || account.isFrozen || account.amount > expected) {
             stage('review');
@@ -522,12 +542,17 @@ export function bridgeService({ genesis, state, verify, serialize, pendingCapaci
                 await serialize(() => bridge.db.prepare(
                     "UPDATE address_deposits SET stage = 'expired' WHERE stage = 'awaiting-deposit' AND expires_at <= ?",
                 ).run(Date.now()));
-                const deposits = bridge.db.prepare(
-                    "SELECT * FROM address_deposits WHERE stage = 'awaiting-deposit' ORDER BY rowid LIMIT 64",
-                ).all();
-                for (const deposit of deposits) {
-                    await serialize(() => reconcileDeposit(bridge, deposit))
-                        .catch(error => console.error(`Bridge deposit ${deposit.id}: ${error.message.slice(0, 180)}`));
+                const deposits = bridge.db.prepare("SELECT * FROM address_deposits WHERE stage = 'awaiting-deposit' ORDER BY rowid").all();
+                for (let offset = 0; offset < deposits.length; offset += 64) {
+                    const batch = deposits.slice(offset, offset + 64);
+                    const accounts = await bridge.chain.getMultipleAccountsInfo(batch.map(deposit => key(deposit.deposit_account)), finality)
+                        .catch(error => { console.error(`Bridge deposit lookup: ${error.message.slice(0, 180)}`); return null; });
+                    if (!accounts) break;
+                    for (const [index, deposit] of batch.entries()) {
+                        if (!accounts[index]) continue;
+                        await serialize(() => reconcileDeposit(bridge, deposit, accounts[index]))
+                            .catch(error => console.error(`Bridge deposit ${deposit.id}: ${error.message.slice(0, 180)}`));
+                    }
                 }
             }
             const pending = bridge.db.prepare(
@@ -544,7 +569,7 @@ export function bridgeService({ genesis, state, verify, serialize, pendingCapaci
         } finally {
             ticking = false;
         }
-    }, 1000);
+    }, BRIDGE_POLL_MS);
     timer.unref();
     return { status, openDeposit, lockSolana: input => lock('solana', input), lockQuantana: input => lock('quantana', input), settle };
 }

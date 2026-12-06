@@ -9,7 +9,7 @@ import {
     getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID,
 } from '@solana/spl-token';
 import { Wallet, Rpc } from './dist/sdk.js';
-import { BRIDGE_CAP, BRIDGE_DECIMALS, QTA_RATIO } from './bridge-instructions.mjs';
+import { BRIDGE_CAP, BRIDGE_DECIMALS, BRIDGE_DEPOSIT_WINDOW_MS, QTA_RATIO } from './bridge-instructions.mjs';
 import { connectLaunchpad } from './launchpad-client.mjs';
 import { addressDepositScope, authorize, bridgeOrderId, bridgeScope } from './web/proofs.mjs';
 import { bridgeDepositInstructions } from './web/bridge-deposit.mjs';
@@ -118,7 +118,9 @@ const treasuryStart = treasury ? await tokenBalance(treasury) : 0n;
 let fundingSignature;
 
 if (!resume) {
+    const requestedAt = Date.now();
     const locks = await Promise.all([api(forwardEndpoint, outbound.input), api(forwardEndpoint, outbound.input)]);
+    const openedAt = Date.now();
     assert.equal(locks[0].record, outbound.record);
     assert.deepEqual(locks[0], locks[1]);
     const afterReservation = await api('');
@@ -127,6 +129,8 @@ if (!resume) {
     if (addressMode) {
         const quote = locks[0];
         assert.equal(quote.stage, 'awaiting-deposit');
+        assert(quote.expiresAt >= requestedAt + BRIDGE_DEPOSIT_WINDOW_MS);
+        assert(quote.expiresAt <= openedAt + BRIDGE_DEPOSIT_WINDOW_MS);
         assert.equal(BigInt(quote.expectedAtoms), testAtoms + fee);
         const owner = new PublicKey(quote.depositWallet);
         const account = ata(owner);
