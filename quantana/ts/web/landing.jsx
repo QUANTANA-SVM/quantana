@@ -178,19 +178,26 @@ function BlockTable({ blocks, explorer }) {
 }
 
 const protocolNotations = {
-    falcon: ['SHA-256(tag ∥ pk)', '|pk| = 897 B'],
-    svm: ['Verify(pk, digest, σ)', 'is_signer = true'],
+    falcon: ['SHA-256(tag ∥ pk)', '|pk| = 897 B', '|σ| = 666 B'],
+    svm: ['Verify(pk, digest, σ)', 'is_signer = true', 'exec(program, accounts)'],
+    backdrop: ['Verify(pk, digest, σ)', 'SHA-256(tag ∥ pk)'],
 };
+
+function ProtocolField({ kind }) {
+    return <div className="protocol-field">
+        {protocolNotations[kind].map(notation => <code key={notation}>{notation}</code>)}
+        <span className="protocol-cube"><i/><i/><i/><i/><i/><i/></span>
+        <span className="protocol-rings"><i/><i/><i/></span>
+        <span className="protocol-far-light"/><span className="protocol-far-light"/>
+    </div>;
+}
 
 function ProtocolIllustration({ kind, label, steps }) {
     const canvas = useRef(null);
     useEffect(() => mountProtocolScene(canvas.current, kind), [kind]);
     return <figure className={`protocol-illustration protocol-illustration-${kind}`}>
         <div className="protocol-scene" aria-hidden="true">
-            <div className="protocol-field">
-                {protocolNotations[kind].map(notation => <code key={notation}>{notation}</code>)}
-                <i/><i/><i/>
-            </div>
+            <ProtocolField kind={kind}/>
             <canvas ref={canvas} data-protocol-scene={kind}/>
         </div>
         <figcaption className="protocol-flow">
@@ -290,6 +297,7 @@ export function NetworkLanding({ follow, links }) {
                 </div>
             </section>
             <section id="protocol" aria-labelledby="protocol-heading">
+                <div className="protocol-backdrop" aria-hidden="true"><ProtocolField kind="backdrop"/></div>
                 <div className="network-heading" data-reveal=""><div><h2 id="protocol-heading">Protocol</h2><p>Signature verification at the validator, with the standard SVM execution model.</p></div></div>
                 <ProtocolFeatures/>
                 <dl className="protocol-data" data-reveal="">

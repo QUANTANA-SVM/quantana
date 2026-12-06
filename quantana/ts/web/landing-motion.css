@@ -171,6 +171,22 @@
 .block-table tbody a { min-height: 28px; }
 .block-empty { padding: 18px 20px; font-size: 14px; }
 
+#protocol { position: relative; isolation: isolate; }
+.protocol-backdrop {
+    position: absolute;
+    inset: 20px -16px 0;
+    z-index: -1;
+    pointer-events: none;
+    overflow: hidden;
+    opacity: .48;
+    mask-image: linear-gradient(transparent, #000 10% 87%, transparent);
+}
+.protocol-backdrop .protocol-field { perspective: 630px; perspective-origin: 58% 16%; }
+#protocol:has(.protocol-scene[data-ambient]) .protocol-backdrop .protocol-field > * { animation-play-state: running; }
+.protocol-backdrop .protocol-field code:nth-of-type(1) { top: 7%; left: 67%; --flight-x: min(9vw, 125px); --flight-y: 28px; }
+.protocol-backdrop .protocol-field code:nth-of-type(2) { bottom: 11%; right: 12%; --flight-x: -128px; --flight-y: -35px; }
+.protocol-backdrop .protocol-field > .protocol-cube { top: 7%; left: 61%; --flight-x: min(11vw, 165px); --flight-y: 60px; }
+.protocol-backdrop .protocol-field > .protocol-rings { top: 69%; right: 12%; --flight-x: -128px; --flight-y: 68px; }
 .protocol-features { border-block: 1px solid var(--landing-rule); }
 .protocol-card {
     min-width: 0;
@@ -230,32 +246,83 @@
         linear-gradient(currentColor, currentColor) bottom right / 1px 14px;
     background-repeat: no-repeat;
 }
-.protocol-field { position: absolute; inset: 0; pointer-events: none; }
+.protocol-field { position: absolute; inset: 0; pointer-events: none; perspective: 470px; }
 .protocol-field > * {
     position: absolute;
-    animation: protocol-drift var(--drift-duration, 14s) ease-in-out var(--drift-delay, 0s) infinite alternate paused;
+    transform: translate3d(0, 0, -135px) rotateX(12deg) rotateY(-12deg);
+    animation: protocol-flythrough var(--flight-duration, 17s) linear var(--flight-delay, 0s) infinite paused;
 }
 .protocol-scene[data-ambient] .protocol-field > * { animation-play-state: running; }
 .protocol-field code {
-    color: #dec2d299;
-    font: 400 clamp(9px, 1.12vw, 14px)/1 var(--mono);
+    color: #e2c6d6c9;
+    font: 400 clamp(10px, 1.42vw, 19px)/1 var(--mono);
     white-space: nowrap;
 }
-.protocol-field code:first-child { top: 18%; left: 7%; --drift-x: 24px; --drift-y: -13px; --drift-delay: -3s; }
-.protocol-field code:nth-child(2) { right: 7%; bottom: 17%; --drift-x: -23px; --drift-y: -15px; --drift-duration: 17s; --drift-delay: -7s; }
-.protocol-field i {
+.protocol-field code:nth-of-type(1) {
+    top: 19%; left: 3%;
+    --flight-x: clamp(68px, 14vw, 190px); --flight-y: -38px; --flight-delay: -5s;
+}
+.protocol-field code:nth-of-type(2) {
+    right: 2%; bottom: 10%;
+    --flight-x: clamp(-168px, -12vw, -56px); --flight-y: -50px;
+    --flight-duration: 19s; --flight-delay: -8s;
+}
+.protocol-field code:nth-of-type(3) {
+    bottom: 18%; left: 10%;
+    --flight-x: clamp(54px, 9vw, 130px); --flight-y: 26px;
+    --flight-duration: 15s; --flight-delay: -9s;
+}
+.protocol-field > .protocol-cube, .protocol-field > .protocol-rings {
+    width: var(--wire-size);
+    height: var(--wire-size);
+    transform-style: preserve-3d;
+    animation-name: protocol-geometry-flight;
+    animation-timing-function: ease-in-out;
+    animation-direction: alternate;
+}
+.protocol-field > .protocol-cube {
+    top: 44%; left: 10%;
+    --wire-size: clamp(25px, 4vw, 52px);
+    --flight-x: clamp(45px, 9vw, 128px); --flight-y: -64px;
+    --flight-duration: 14s; --flight-delay: -4s;
+}
+.protocol-field > .protocol-rings {
+    top: 18%; right: 14%;
+    --wire-size: clamp(32px, 5vw, 64px);
+    --flight-x: clamp(-130px, -8vw, -38px); --flight-y: 62px;
+    --flight-duration: 16s; --flight-delay: -6s;
+}
+.protocol-cube i, .protocol-rings i {
+    position: absolute;
+    inset: 0;
+    border: 1px solid #dcb4cb87;
+}
+.protocol-cube i { background: #e1b5cd07; transform: var(--face-rotation, rotateY(0deg)) translateZ(calc(var(--wire-size) / 2)); }
+.protocol-cube i:nth-child(2) { --face-rotation: rotateY(90deg); }
+.protocol-cube i:nth-child(3) { --face-rotation: rotateY(180deg); }
+.protocol-cube i:nth-child(4) { --face-rotation: rotateY(-90deg); }
+.protocol-cube i:nth-child(5) { --face-rotation: rotateX(90deg); }
+.protocol-cube i:nth-child(6) { --face-rotation: rotateX(-90deg); }
+.protocol-rings i { border-color: #fae3c18a; border-radius: 50%; }
+.protocol-rings i:nth-child(2) { transform: rotateX(90deg); }
+.protocol-rings i:nth-child(3) { transform: rotateY(90deg); }
+.protocol-far-light {
     width: 3px;
     height: 3px;
     border-radius: 50%;
     background: #e4c3d7ab;
     box-shadow: 0 0 6px #f1c8da60;
 }
-.protocol-field i:nth-child(3) { top: 36%; left: 18%; --drift-x: 46px; --drift-y: -21px; --drift-duration: 11s; --drift-delay: -6s; }
-.protocol-field i:nth-child(4) { top: 28%; right: 18%; --drift-x: -33px; --drift-y: 26px; --drift-duration: 15s; --drift-delay: -3s; }
-.protocol-field i:nth-child(5) { bottom: 23%; left: 23%; --drift-x: -25px; --drift-y: -22px; --drift-duration: 13s; --drift-delay: -5s; }
-@keyframes protocol-drift {
-    from { transform: translate3d(0, 0, 0); }
-    to { transform: translate3d(var(--drift-x), var(--drift-y), 0); }
+.protocol-far-light:nth-last-child(2) { top: 32%; left: 12%; --flight-x: 88px; --flight-y: -30px; --flight-duration: 12s; --flight-delay: -4s; }
+.protocol-far-light:last-child { bottom: 28%; right: 11%; --flight-x: -75px; --flight-y: 43px; --flight-duration: 14s; --flight-delay: -8s; }
+@keyframes protocol-flythrough {
+    0% { opacity: 0; transform: translate3d(0, 0, -355px) rotateX(24deg) rotateY(-25deg); }
+    24%, 77% { opacity: .8; }
+    100% { opacity: 0; transform: translate3d(var(--flight-x), var(--flight-y), -55px) rotateX(-9deg) rotateY(16deg); }
+}
+@keyframes protocol-geometry-flight {
+    from { transform: translate3d(0, 0, -380px) rotateX(-24deg) rotateY(28deg) rotateZ(-20deg); }
+    to { transform: translate3d(var(--flight-x), var(--flight-y), -72px) rotateX(45deg) rotateY(170deg) rotateZ(52deg); }
 }
 @media (prefers-reduced-motion: reduce) {
     .protocol-field > * { animation: none; }
@@ -323,6 +390,7 @@
     .network-metric:nth-child(odd) { border-inline-start: 0; }
     .network-metric:nth-child(n + 3) { border-top: 1px solid var(--landing-rule); }
     .network-blocks-head, .block-table td, .block-table th { padding-inline: 12px; }
+    .protocol-backdrop { inset-inline: -12px; opacity: .29; }
     .protocol-card { grid-template-columns: minmax(0, 1fr); gap: 18px; padding-block: 22px; }
     .protocol-card-svm > .protocol-copy, .protocol-card-svm > .protocol-illustration { grid-area: auto; }
     .protocol-card-validator { gap: 7px; }
