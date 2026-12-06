@@ -737,6 +737,7 @@ function App() {
                 <a href={links.explorer}>Explorer</a>
                 <a aria-current={!route.home && !route.bridge ? 'page' : undefined} href={links.launchpad} onClick={follow}>Launchpad</a>
                 <a aria-current={route.bridge ? 'page' : undefined} href={links.bridge} onClick={follow}>Bridge</a>
+                {route.home && <a href="https://github.com/QUANTANA-SVM/quantana">GitHub</a>}
                 <button type="button" aria-label="Send QUANTANA" onClick={() => { if (requireWallet('send')) { setWarning(''); setModal('send'); } }}>Send</button>
             </nav>
             <div className="top-actions"><button type="button" className="wallet-button" disabled={!config} onClick={() => { setWalletNext(null); setModal('wallet'); }}><WalletIcon size={15}/>{walletTitle}</button></div>
