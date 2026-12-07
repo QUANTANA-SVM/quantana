@@ -24,7 +24,7 @@
 .message-composer { padding: 12px 14px; border-top: 1px solid var(--stroke); }
 .message-composer textarea { display: block; resize: vertical; font: inherit; }
 .message-composer > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 12px; }
-.message-placeholder, .message-setup { padding: 24px; display: grid; justify-items: start; align-content: center; gap: 9px; }
+.message-placeholder { padding: 24px; display: grid; justify-items: start; align-content: center; gap: 9px; }
 .message-placeholder > svg { color: var(--signal); }
 .message-feedback { padding: 10px 15px; border-top: 1px solid var(--stroke); overflow-wrap: anywhere; font-size: 13px; }
 .message-feedback[role=alert] { color: var(--ink); }

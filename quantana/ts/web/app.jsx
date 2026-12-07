@@ -10,6 +10,7 @@ import { Bridge } from './bridge.jsx';
 import { NetworkLanding } from './landing.jsx';
 import { DexPage } from './ecosystem.jsx';
 import { WalletPage } from './wallet-page.jsx';
+import { useMessageRegistration } from './messages.jsx';
 import { isToken2022, readAssets, readWalletActivity, tokenTransfer, walletReader } from './wallet-assets.mjs';
 import quantanaLogo from './quantana-logo.webp';
 import { LAUNCHPAD_HOST, readRoute, siteLinks } from './site-routes.mjs';
@@ -440,6 +441,7 @@ function App() {
     const [ready, setReady] = useState(false);
     const [route, setRoute] = useState(routeFromUrl);
     const [wallet, setWallet] = useState(null);
+    const messageRegistration = useMessageRegistration(wallet, config?.genesis);
     const [restoringWallet, setRestoringWallet] = useState(true);
     const [walletSnapshot, setWalletSnapshot] = useState(null);
     const [poolSnapshot, setPool] = useState(null);
@@ -879,7 +881,7 @@ function App() {
                 <button type="button" className="text-button" onClick={showPending}>Check pending transaction</button></div>}
             {warning && !modal && !route.create && <div className="alert-bar" role="alert">{warning}<button className="icon-btn" aria-label="Dismiss message" onClick={() => setWarning('')}><X size={16}/></button></div>}
             {route.wallet ? <WalletPage wallet={wallet} balanceReady={balanceReady} balance={balances.native} wrapped={balances.wrapped}
-                rpc={app?.rpc} genesis={config?.genesis}
+                rpc={app?.rpc} genesis={config?.genesis} messageRegistration={messageRegistration}
                 portfolio={currentPortfolio} assetLabel={assetLabel} exact={exact} ready={Boolean(config && !restoringWallet)}
                 links={links} follow={follow} openWallet={openWallet} send={openSend} sendToken={sendToken} unwrap={openUnwrap}
                 refresh={() => { setPortfolioRefresh(value => value + 1); refreshWalletData(); }}/>

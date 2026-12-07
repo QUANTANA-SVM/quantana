@@ -1,30 +1,43 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Copy, LockKeyhole, MessageSquare, Plus, Send } from 'lucide-react';
 import {
-    MAX_MESSAGE_BYTES, decryptMessage, encryptMessage, messageKeyCertificate, messagingAddress,
+    MAX_MESSAGE_BYTES, decryptMessage, encryptMessage, messagingAddress,
     messagingKeys, readMessageTransaction, signMessageTransaction, toBase64, verifyMessageKey,
 } from './message-crypto.mjs';
+import { messageApi, messageKeyPath, registerWalletMessages, wipeMessageKeys } from './message-client.mjs';
 import './messages.css';
 
 const short = address => `${address.slice(0, 7)}…${address.slice(-5)}`;
 const time = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const stageLabel = { pending: 'Awaiting finality', finalized: 'Finalized', expired: 'Expired', failed: 'Failed' };
 
-async function messageApi(path, body) {
-    const response = await fetch(path, {
-        signal: AbortSignal.timeout(20_000),
-        ...(body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-    });
-    const result = await response.json();
-    if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
-    return result;
-}
+export function useMessageRegistration(wallet, genesis) {
+    const [registration, setRegistration] = useState(null);
+    useEffect(() => {
+        if (!wallet || !genesis) return;
+        const controller = new AbortController();
+        let timer;
+        let delay = 3_000;
 
-const keyPath = address => `/api/messages/key?wallet=${encodeURIComponent(address)}`;
-const wipe = keys => {
-    keys.secretKey.fill(0);
-    keys.historyKey.fill(0);
-};
+        async function register() {
+            try {
+                await registerWalletMessages(wallet, genesis, controller.signal);
+                if (!controller.signal.aborted) setRegistration({ address: wallet.address, genesis, ready: true });
+            } catch {
+                if (controller.signal.aborted) return;
+                setRegistration({ address: wallet.address, genesis, ready: false });
+                timer = setTimeout(register, delay);
+                delay = Math.min(delay * 2, 30_000);
+            }
+        }
+
+        void register();
+        return () => { controller.abort(); clearTimeout(timer); };
+    }, [wallet, genesis]);
+
+    if (!wallet || registration?.address !== wallet.address || registration.genesis !== genesis) return 'connecting';
+    return registration.ready ? 'ready' : 'retrying';
+}
 
 async function openEntries(entries, wallet, genesis, cache) {
     const keys = messagingKeys(wallet, genesis);
@@ -47,12 +60,12 @@ async function openEntries(entries, wallet, genesis, cache) {
             }
         }))).filter(Boolean);
     } finally {
-        wipe(keys);
+        wipeMessageKeys(keys);
     }
 }
 
-export function WalletMessages({ wallet, genesis, rpc, explorer, refreshBalance }) {
-    const [enabled, setEnabled] = useState(null);
+export function WalletMessages({ wallet, genesis, rpc, explorer, refreshBalance, registration }) {
+    const enabled = registration === 'ready';
     const [records, setRecords] = useState(new Map());
     const [cursor, setCursor] = useState(undefined);
     const [peer, setPeer] = useState('');
@@ -81,16 +94,6 @@ export function WalletMessages({ wallet, genesis, rpc, explorer, refreshBalance 
     function mergeEntries({ entries }) {
         setRecords(current => new Map([...current, ...entries.map(entry => [entry.signature, entry])]));
     }
-
-    useEffect(() => {
-        let active = true;
-        messageApi(keyPath(wallet.address)).then(certificate => {
-            if (!active) return;
-            if (certificate) verifyMessageKey(certificate, genesis, wallet.address);
-            setEnabled(Boolean(certificate));
-        }).catch(() => { if (active) setError('Messaging is temporarily unavailable. Reopen this tab to retry.'); });
-        return () => { active = false; };
-    }, [wallet, genesis]);
 
     useEffect(() => {
         if (!enabled) return;
@@ -127,22 +130,6 @@ export function WalletMessages({ wallet, genesis, rpc, explorer, refreshBalance 
         if (list) list.scrollTop = list.scrollHeight;
     }, [selected, latest]);
 
-    async function enable() {
-        setBusy(true);
-        setError('');
-        const keys = messagingKeys(wallet, genesis);
-        try {
-            const stored = await messageApi('/api/messages/key', messageKeyCertificate(wallet, genesis, keys));
-            verifyMessageKey(stored, genesis, wallet.address);
-            setEnabled(true);
-        } catch (error) {
-            setError(error.message);
-        } finally {
-            wipe(keys);
-            setBusy(false);
-        }
-    }
-
     function compose(address) {
         setPeer(address);
         setTarget(address);
@@ -171,8 +158,8 @@ export function WalletMessages({ wallet, genesis, rpc, explorer, refreshBalance 
         setNotice('');
         try {
             if (!prepared.current) {
-                const certificate = await messageApi(keyPath(selected));
-                if (!certificate) throw new Error('This wallet has not enabled messages yet.');
+                const certificate = await messageApi(messageKeyPath(selected));
+                if (!certificate) throw new Error('Ask the recipient to unlock this wallet on Quantana first.');
                 const recipientKey = verifyMessageKey(certificate, genesis, selected);
                 const keys = messagingKeys(wallet, genesis);
                 let memo;
@@ -180,7 +167,7 @@ export function WalletMessages({ wallet, genesis, rpc, explorer, refreshBalance 
                     memo = await encryptMessage({ genesis, sender: wallet.address, recipient: selected, message: draft,
                         recipientKey, historyKey: keys.historyKey });
                 } finally {
-                    wipe(keys);
+                    wipeMessageKeys(keys);
                 }
                 const wire = await signMessageTransaction(wallet, await rpc.lifetime(), memo);
                 prepared.current = toBase64(wire);
@@ -256,13 +243,11 @@ export function WalletMessages({ wallet, genesis, rpc, explorer, refreshBalance 
                             {busy ? 'Submitting…' : retry ? 'Retry submission' : 'Send message'} <Send size={15}/>
                         </button></div>
                 </form>
-            </div> : <div className="message-placeholder"><MessageSquare size={21}/><p>Start a conversation</p><p className="muted">Paste an address from a wallet that has enabled messages.</p>
+            </div> : <div className="message-placeholder"><MessageSquare size={21}/><p>Start a conversation</p><p className="muted">Paste the recipient’s Quantana wallet address.</p>
                 <button className="text-button" type="button" onClick={() => addressField.current?.focus()}>Enter a wallet address</button></div>}
-        </div> : <div className="message-setup">
-            <p>Enable messages to let other Quantana wallets find your public encryption key.</p>
-            <p className="muted">The blockchain records wallet addresses and encrypted text.</p>
-            <button type="button" className="primary" onClick={enable} disabled={busy || enabled === null}>{busy ? 'Enabling…' : 'Enable messages'} <LockKeyhole size={15}/></button>
-        </div>}
+        </div> : <p className="message-placeholder muted" role="status">
+            {registration === 'retrying' ? 'Messaging is temporarily unavailable. Retrying…' : 'Opening messages…'}
+        </p>}
         {error && <p className="message-feedback" role="alert">{error}</p>}
         {(notice || (submission && !records.has(submission))) && <p className="message-feedback muted" role="status">
             {notice || 'Message submitted. Waiting for network finality.'}

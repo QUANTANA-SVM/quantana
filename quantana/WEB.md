@@ -54,7 +54,7 @@ The trade form accepts a QUANTANA buy budget or a token amount to sell. The curv
 
 ## Encrypted wallet messages
 
-Open **Wallet → Messages → Enable messages** to publish your Falcon-signed messaging key. Paste another enabled wallet's address to start a conversation. Each message supports up to 400 UTF-8 bytes and uses one Falcon v1 transaction with the normal network fee. Receiving and enabling messages do not require a transaction.
+Quantana automatically publishes a wallet's Falcon-signed public messaging key when the wallet is created, restored, or unlocked for the first time on the network. Open **Wallet → Messages** and paste the recipient's address. The recipient can receive messages while offline once their public key has been registered. Each message supports up to 400 UTF-8 bytes and uses one Falcon v1 transaction with the normal network fee. Receiving messages and registering a key are free.
 
 The browser uses ML-KEM-768 to establish a secret for the recipient and AES-256-GCM to encrypt the text. A separate AES-256-GCM wrap lets the sender read their sent history. Both keys derive from domain-separated wallet material through HKDF-SHA-512, so a wallet restored from its original recovery code or backup can read its history on another device. The recipient key certificate binds the encryption key to the wallet address and network genesis. Clients verify the Falcon proof inside each archived transaction before displaying its text.
 

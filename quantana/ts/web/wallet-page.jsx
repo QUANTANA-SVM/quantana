@@ -83,7 +83,7 @@ function ActivityList({ portfolio, explorer, address }) {
 }
 
 export function WalletPage({ wallet, balanceReady, balance, wrapped, portfolio, assetLabel, exact, ready, links, follow,
-    openWallet, send, sendToken, unwrap, refresh, rpc, genesis }) {
+    openWallet, send, sendToken, unwrap, refresh, rpc, genesis, messageRegistration }) {
     const [receiveAddress, setReceiveAddress] = useState(null);
     const [showMessages, setShowMessages] = useState(false);
     return <section className="wallet-dashboard" aria-labelledby="wallet-title">
@@ -98,7 +98,7 @@ export function WalletPage({ wallet, balanceReady, balance, wrapped, portfolio, 
             </div>}
         </header>
         {showMessages && wallet && rpc && genesis ? <WalletMessages key={wallet.address} wallet={wallet} genesis={genesis}
-            rpc={rpc} explorer={links.explorer} refreshBalance={refresh}/>
+            rpc={rpc} explorer={links.explorer} refreshBalance={refresh} registration={messageRegistration}/>
         : <><div className="wallet-overview">
             <div className="wallet-overview-content">
                 <p className="muted">{wallet ? 'Native balance' : 'Falcon‑512 wallet'}</p>
