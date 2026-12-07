@@ -1,10 +1,10 @@
-# Solana ↔ Quantana test bridges
+# Solana ↔ Quantana Bridge
 
-Quantana includes three separate test flows. The public Bridge is in prelaunch while the Solana mint is pending. Local scripts can exercise backend custody, contract escrow, and a burn-and-mint mock relay.
+The public [Bridge](https://quantana.technology/bridge) settles between Solana Mainnet and Quantana Mainnet via backend custody. Both directions use a fixed 1:1 exchange rate. Order admission depends on available reserves. Local scripts can exercise backend custody, contract escrow, and a burn-and-mint mock relay. [Live route status](https://quantana.technology/api/bridge)
 
 | Mode | Custody and settlement | Entry point |
 | --- | --- | --- |
-| Backend custody | Backend controls both reserves. A journal records two signed transfers. | [Local setup](#local-setup) |
+| Backend custody | Backend controls both reserves. A journal records signed transactions for recovery. | [Mainnet route](#mainnet-route) · [Local setup](#local-setup) |
 | Contract escrow | Programs control PDA reserves. A trusted relayer authorizes delivery after source finality. | `quantana/demos/native-bridge.sh` |
 | Burn-and-mint mock | Burns and mints fixture tokens on two isolated Quantana ledgers. A PDA receipt prevents duplicate minting. | [End-to-end demo](README.md#end-to-end-demo) |
 
@@ -103,10 +103,12 @@ node quantana/ts/native-bridge.mjs relay quantana QUANTANA_RECORD
 
 The fixture uses a prefunded reserve and a 2 QUANTANA issuance limit. The Solana program accepts six-decimal SPL Token and Token-2022 mints with no mint or freeze authority. Supported Token-2022 extensions in this contract demo are `MetadataPointer` and `TokenMetadata`. The destination program trusts the relayer and uses a PDA receipt for one-time delivery. Quantana user and relay authorizations use Falcon-512. Solana authorization uses Ed25519.
 
-## Live asset boundary
+## Mainnet route
 
-For a public prelaunch, set `QTA_BRIDGE_PENDING_CAPACITY_ATOMS=1000000000000000` on the web service. The page shows the planned capacity while deposit, lock, and settlement endpoints return HTTP 503. Check outstanding orders before pausing an existing route.
+The live Solana asset is the Pump.fun QUANTANA Token-2022 mint `GjbAHfxzbpCTGF2ZQPKY8mkAxAi2L89DUG8ZEobHpump`. The Quantana asset is native QUANTANA. Solana uses Ed25519 and Quantana uses Falcon-512. Per-order Solana deposits have a 15-minute window and five-second polling. The configured ceiling is one billion QUANTANA. The live route reports the available amount in each direction.
 
-The planned Pump.fun token on Solana has the same ticker as the native coin, **QUANTANA**. The network and the configured mint identify the asset. A live route uses its own custody directory and journal. Set `solanaNetwork` to `mainnet`, provide the actual `mint` and Solana Mainnet genesis hash, and point `solana` to the private loopback RPC gateway. Enable `addressDeposits` and provide a funded `solanaFeePayer`. The service checks the mint owner, six decimals, disabled mint and freeze authorities, and any Token-2022 extensions. It accepts Token-2022 `MetadataPointer` and `TokenMetadata` extensions. It also checks the configured Quantana genesis before using the reserve. [Pump.fun coin creation reference](https://github.com/pump-fun/pump-public-docs/blob/main/docs/instructions/COIN_CREATION.md)
+Use a dedicated custody directory and journal for a Mainnet route. Set `solanaNetwork` to `mainnet`, provide the `mint` and Solana Mainnet genesis hash, and point `solana` to the private loopback RPC gateway. Enable `addressDeposits` and provide a funded `solanaFeePayer`. The service checks the mint owner, six decimals, disabled mint and freeze authorities, and any Token-2022 extensions. It accepts Token-2022 `MetadataPointer` and `TokenMetadata` extensions. It also checks the configured Quantana genesis before using the reserve. [Pump.fun coin creation reference](https://github.com/pump-fun/pump-public-docs/blob/main/docs/instructions/COIN_CREATION.md)
 
 The [Helius gateway](local/nginx/quantana-helius-rpc.conf) listens on `127.0.0.1:39109`. Install its API-key header in a root-readable `/etc/nginx/quantana-secrets/helius-rpc-key.conf` outside the repository. Verify the gateway genesis from the host, fund the Quantana reserve and the SOL fee payer, and reconcile an authorized small transfer in each direction before opening the public route. The Solana reserve starts empty. The first collection creates its token account if needed, and finalized inbound transfers build the inventory for later redemptions. The rate stays 1:1 in both directions. The configured ceiling is independent of reserve liquidity and outstanding deposits.
+
+For a separate staged deployment, `QTA_BRIDGE_PENDING_CAPACITY_ATOMS=1000000000000000` displays the planned ceiling while deposit, lock, and settlement endpoints return HTTP 503. Reconcile outstanding orders before pausing an existing route.

@@ -1,6 +1,6 @@
 # Quantana web application
 
-The web app combines the [network overview](https://quantana.technology/), [Launchpad](https://quantana.technology/board), [test Bridge](https://quantana.technology/bridge), and a browser Falcon wallet. A separately built [Explorer](https://quantana.technology/explorer) reads chain data. The interface uses Inter and Geist Mono and an interactive WebGL scene. Rendering pauses offscreen and a still image covers reduced-motion and data-saving modes.
+The web app combines the [network overview](https://quantana.technology/), [Launchpad](https://quantana.technology/board), [Mainnet Bridge](https://quantana.technology/bridge), and a browser Falcon wallet. A separately built [Explorer](https://quantana.technology/explorer) reads chain data. The interface uses Inter and Geist Mono and an interactive WebGL scene. Rendering pauses offscreen and a still image covers reduced-motion and data-saving modes.
 
 The coin board retains the featured-coin and card-grid flow adapted from the MIT-licensed [2024 Pump-style frontend](https://github.com/bharathbabu3017/pump-fun-clone-evm/tree/eb2684db482d28bb9b5d865f316fb6234e642655/frontend). [Upstream MIT notice](ts/web/BOARD-LICENSE)
 
@@ -54,9 +54,9 @@ The trade form accepts a QUANTANA buy budget or a token amount to sell. The curv
 
 ## Bridge
 
-Open `/bridge` with both local chains running to use the custody demo. Its default limit is 2 QUANTANA, and the page displays the liquidity available in each direction. The browser stores the transfer ID and can resume progress after reload. The hosted page currently displays a prelaunch state with a maximum route capacity of one billion QUANTANA.
+The hosted Bridge exchanges Solana Mainnet QUANTANA and native Quantana Mainnet QUANTANA at 1:1. The page reports current liquidity for each direction. The browser stores the transfer ID and can resume progress after reload.
 
-The backend supports separate user deposit addresses and a dedicated SOL fee payer on an isolated test route. On Quantana, a Falcon signature binds the native transfer to the order. The service waits for source finality and returns both transaction IDs when available. [Custody, setup, and limits](BRIDGE.md)
+The backend assigns a per-order Solana deposit address and uses a dedicated SOL fee payer. On Quantana, a Falcon signature binds the native transfer to the order. The service waits for source finality and returns both transaction IDs when available. For local development, open `/bridge` with both local chains running to use the separate custody demo with a default limit of 2 QUANTANA. [Custody, setup, and limits](BRIDGE.md)
 
 ## HTTPS and optional app subdomains
 

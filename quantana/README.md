@@ -187,5 +187,5 @@ ssh -N -L 127.0.0.1:4173:127.0.0.1:4173 USER@SERVER
 | --- | --- |
 | [Launchpad](LAUNCHPAD.md) | Deployment, trading, migration, and fees. |
 | [Web](WEB.md) | Browser wallet, Explorer, HTTPS, and metadata. |
-| [Bridge](BRIDGE.md) | Localnet custody, per-order deposits, fee sponsorship, and contract demo. |
+| [Bridge](BRIDGE.md) | Mainnet custody, per-order deposits, fee sponsorship, and local demos. |
 | [Verification](VERIFICATION.md) | Compatibility, batch throughput, latency, and retry investigation. |

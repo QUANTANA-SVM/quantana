@@ -6,10 +6,10 @@
 
 Quantana verifies post-quantum user signatures in the validator. Existing SVM programs receive the original 32-byte account address and the standard `is_signer` and `is_writable` flags. The fork uses its own genesis and native asset, **QUANTANA**, with nine decimal places.
 
-[Network](https://quantana.technology/) · [Explorer](https://quantana.technology/explorer) · [Launchpad](https://quantana.technology/board) · [Bridge](https://quantana.technology/bridge)
+[Network](https://quantana.technology/) · [Explorer](https://quantana.technology/explorer) · [Launchpad](https://quantana.technology/board) · [Bridge (Mainnet)](https://quantana.technology/bridge)
 
 > [!IMPORTANT]
-> Quantana is an experimental network. Falcon-512 covers user transaction authorization. Consensus, validator communication, and the Solana side of the test bridge use classical cryptography. Use test assets on the bridge.
+> Quantana is an experimental network with a live custodial Mainnet Bridge. Falcon-512 covers Quantana user transaction authorization. Consensus, validator communication, and the Solana side of the bridge use classical cryptography.
 
 ## Contents
 
@@ -146,15 +146,17 @@ The browser provides creator-signed metadata and image uploads, a coin board, ex
 
 ### Solana ↔ Quantana Bridge
 
-The hosted Bridge displays a planned capacity of **1,000,000,000 QUANTANA**. The planned Pump.fun token on Solana and the native coin on Quantana share the ticker **QUANTANA**. The network identifies which asset is sent or received. Public deposits and withdrawals open after the Solana mint and reserves are configured.
+The [Mainnet Bridge](https://quantana.technology/bridge) exchanges the Pump.fun QUANTANA token on Solana Mainnet and native QUANTANA on Quantana Mainnet at a fixed **1:1** rate. The Solana asset is a six-decimal Token-2022 mint, `GjbAHfxzbpCTGF2ZQPKY8mkAxAi2L89DUG8ZEobHpump`. The bridge supports both directions and the Quantana side uses Falcon-512.
 
-The local custody demo pairs a Solana localnet Token-2022 fixture with native QUANTANA at 1:1 and defaults to a 2 QUANTANA capacity. The service checks funded reserves and pending payouts before accepting a transfer. Quantana payouts transfer native coins from a funded Falcon reserve. Reverse payouts release tokens held on Solana.
+For Solana deposits, the backend issues a per-order address with a 15-minute window to observe the finalized deposit. It polls pending addresses every five seconds and pays native QUANTANA from its funded reserve after collecting the tokens. For returns, it waits for the Falcon-signed native transfer to finalize and releases the Solana token from custody.
+
+The route ceiling is **1,000,000,000 QUANTANA**. Live availability depends on funded reserves and pending payouts. Completed Solana deposits build the inventory available for returns. [Live route status](https://quantana.technology/api/bridge)
 
 ```mermaid
 sequenceDiagram
-    participant S as Solana localnet
+    participant S as Solana Mainnet
     participant R as Backend and SQLite journal
-    participant Q as Quantana
+    participant Q as Quantana Mainnet
     Note over R: Each signed wire is recorded before broadcast
     S->>R: Solana token deposit finalizes and is collected
     R->>Q: Send native QUANTANA using Falcon-512
@@ -164,9 +166,11 @@ sequenceDiagram
     S-->>R: Payout finalizes
 ```
 
-The backend supports optional per-order deposit addresses, a token fee destination, and a dedicated SOL fee payer for collection and payout. These options were tested locally. SQLite stores signed bytes and signatures so restarts can resume settlement. The backend holds both reserves and acts on finalized source transactions.
+The backend holds both reserves and uses a dedicated SOL fee payer for collection and payout. SQLite stores signed transactions and their signatures before broadcast so settlement can resume after a restart.
 
-The repository also includes a separate contract-based escrow demo and a burn-and-mint mock relay. A live Pump.fun route has not been configured. [Bridge modes, reserves, and operator guide](quantana/BRIDGE.md)
+A Mainnet round trip completed in both directions. [Native payout on Quantana](https://quantana.technology/explorer/tx/5K4wrAm3go7gHGk5ZxTMPKsLR4XYXM9a7y6BbZwF4XE6dVdqxzooVUw31LZnPLPjTCz2ConAvoYcR1YiRc7rNwiG) · [Native return deposit on Quantana](https://quantana.technology/explorer/tx/GR8inhY5RNnCaDJNyhGvaqfhumKsZfQyLCGV6UJ5RoPK4H9mMXgQ3ZzanNCvKFMT4sGanj5cnKpXUeHuXEz7Mz7) · [Token payout on Solana](https://explorer.solana.com/tx/4bEybuaHyyxJ7Lj4ir6yVqvczvgEBFZdhdkNpUawj88Qjt29MX1uVWZZimAY17CQcjSLA7JaHMn7uwEvZtFQvWMz)
+
+For local development, the repository includes a custody demo with a 2 QUANTANA default capacity, a contract-based escrow demo, and a burn-and-mint mock relay. [Bridge modes, reserves, and operator guide](quantana/BRIDGE.md)
 
 ## Verification and performance
 
@@ -207,7 +211,7 @@ npm test --prefix quantana/ts
 | Validator infrastructure | Agave's existing consensus and classical cryptography for identities, votes, gossip, shreds, and transport. |
 | Programs and keys | Standard programs can require a valid SVM signer. Some Quantana demo programs also require the top-level Falcon marker. Classic deployment paths use Ed25519. |
 | Browser | Local key derivation and signing. Vault data uses AES-256-GCM and PBKDF2-SHA-256. A session depends on the integrity of the browser and the served JavaScript. |
-| Bridge | A custodial, finalized-source test route with a trusted backend. The Solana side uses Ed25519. Local bridge tests use test assets. |
+| Bridge | A custodial Mainnet route. The operator controls both reserves and settles finalized transfers. Quantana uses Falcon-512 and Solana uses Ed25519. |
 | Validation | One- and three-validator local setups, browser flows, and separate Docker smoke tests. Sustained WAN operation and rolling upgrades across mixed validator versions remain unverified. |
 
 Falcon account addresses are bound to their public keys. Recover with the original wallet file, backup, or recovery code. A new key changes the address. Quantana ships its own browser wallet and SDKs for this network.
