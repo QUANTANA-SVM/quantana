@@ -12,6 +12,7 @@ await build({
 });
 await copyFile(here('./index.html'), here('../dist/web/index.html'));
 await copyFile(here('./BOARD-LICENSE'), here('../dist/web/BOARD-LICENSE.txt'));
+await copyFile(here('./SOLLET-LICENSE'), here('../dist/web/SOLLET-LICENSE.txt'));
 await mkdir(here('../dist/web/assets/'), { recursive: true });
 for (const name of await readdir(here('./coin-art/'))) {
     if (name.endsWith('.webp')) await copyFile(here(`./coin-art/${name}`), here(`../dist/web/assets/${name}`));

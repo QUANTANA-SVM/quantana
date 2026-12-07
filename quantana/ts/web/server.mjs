@@ -277,7 +277,7 @@ createServer(async (req, res) => {
             return res.end(bytes);
         }
         const appPage = isAppPage(hostname, pathname);
-        if (req.method === 'GET' && (appPage || pathname === '/BOARD-LICENSE.txt' || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?|png|webp)$/.test(pathname))) {
+        if (req.method === 'GET' && (appPage || ['/BOARD-LICENSE.txt', '/SOLLET-LICENSE.txt'].includes(pathname) || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?|png|webp)$/.test(pathname))) {
             const name = appPage ? 'index.html' : pathname.slice(1);
             let bytes;
             try {

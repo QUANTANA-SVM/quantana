@@ -20,20 +20,14 @@
 .economy-loop { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--signal); font-size: 13px; }
 .economy-loop svg { flex: none; }
 .economy-flow dl { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--stroke); }
-.economy-flow dt, .ecosystem-balance dt { color: var(--muted); font-size: 13px; }
-.economy-flow dd, .ecosystem-balance dd { margin: 4px 0 0; font: 650 22px var(--mono); }
-.economy-flow dd small, .ecosystem-balance dd small { font-size: .64em; }
+.economy-flow dt { color: var(--muted); font-size: 13px; }
+.economy-flow dd { margin: 4px 0 0; font: 650 22px var(--mono); }
+.economy-flow dd small { font-size: .64em; }
 .ecosystem-page { max-width: 860px; margin: 35px auto; }
-.ecosystem-tool { max-width: 570px; }
 .ecosystem-page-heading { margin-bottom: 16px; }
 .ecosystem-page-heading h1 { font-size: clamp(32px, 5vw, 44px); }
 .ecosystem-page-heading p { margin-top: 7px; color: var(--muted); }
-.ecosystem-panel { display: grid; justify-items: start; gap: 14px; padding: clamp(16px, 3vw, 25px); }
-.ecosystem-panel .copy-row { width: 100%; }
-.ecosystem-panel .copy-row .mono { overflow-wrap: anywhere; }
-.ecosystem-balance { margin: 0; }
 .ecosystem-actions { display: flex; flex-wrap: wrap; gap: 7px; }
-.ecosystem-link { display: inline-flex; align-items: center; gap: 6px; color: var(--signal); font-size: 13px; }
 .order-panel .receive-funds { margin-top: 10px; }
 .dex-list { overflow: hidden; }
 .dex-list-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px; border-bottom: 1px solid var(--stroke); }
@@ -44,4 +38,4 @@
 .dex-list .token-mark { width: 40px; height: 40px; }
 .dex-empty { display: grid; justify-items: start; gap: 12px; padding: 16px; color: var(--muted); }
 @media (max-width: 760px) { .ecosystem-console { grid-template-columns: 1fr; } }
-@media (max-width: 370px) { .topbar-home .topbar-inner nav { gap: 4px; } .topbar-home .topbar-inner nav > * { font-size: 11px; } }
+@media (max-width: 370px) { .topbar .topbar-inner nav { gap: 4px; } .topbar .topbar-inner nav > * { font-size: 11px; } }

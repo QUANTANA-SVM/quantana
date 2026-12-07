@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUpRight, CircleArrowRight, Coins, Copy, Flame,
+import { ArrowDown, ArrowRight, ArrowUpRight, CircleArrowRight, Coins, Flame,
     Layers3, Repeat2, Rocket, ScanSearch, Server, Wallet as WalletIcon } from 'lucide-react';
 import { identity, TokenMark } from './board.jsx';
 import './ecosystem.css';
@@ -47,29 +47,6 @@ export function Ecosystem({ links, follow, supplyAtoms, validatorRewards }) {
 
 function AppHeading({ children, description }) {
     return <header className="ecosystem-page-heading"><h1>{children}</h1><p>{description}</p></header>;
-}
-
-export function WalletPage({ wallet, balanceReady, balance, empty, wrapped, links, follow, openWallet, send, unwrap }) {
-    const [copiedAddress, setCopiedAddress] = useState(null);
-    const needsFunds = wallet && balanceReady && empty;
-    return <section className="ecosystem-page ecosystem-tool">
-        <AppHeading description="Manage your Falcon‑512 account on Quantana.">Wallet</AppHeading>
-        <div className="panel ecosystem-panel">
-            <dl className="ecosystem-balance"><div><dt>Native balance</dt><dd>{balanceReady ? balance : '—'} <small>QUANTANA</small></dd></div></dl>
-            {wallet && <div className="copy-row"><span className="mono">{wallet.address}</span><button type="button" className="icon-btn" aria-label="Copy wallet address" onClick={async () => {
-                await navigator.clipboard.writeText(wallet.address);
-                setCopiedAddress(wallet.address);
-            }}><Copy size={17}/></button>{copiedAddress === wallet.address && <span role="status">Copied</span>}</div>}
-            {needsFunds && <p className="muted small">Use this address to receive native QUANTANA on the Quantana network.</p>}
-            <div className="ecosystem-actions">
-                <button className={needsFunds ? 'secondary' : 'primary'} type="button" onClick={wallet ? send : openWallet} disabled={Boolean(needsFunds)}>
-                {wallet ? 'Send QUANTANA' : 'Open Falcon wallet'} <ArrowRight size={16}/></button>
-                {wallet && <button className="secondary" type="button" onClick={openWallet}>Manage wallet</button>}
-                {wrapped > 0n && <button className="secondary" type="button" onClick={unwrap}>Unwrap wQUANTANA</button>}
-                {wallet && <a className="secondary" href={links.bridge} onClick={follow}>Bridge <ArrowUpRight size={14}/></a>}</div>
-            {wallet && <a className="ecosystem-link" href={`${links.explorer}/address/${wallet.address}`}>View account in Explorer <ArrowUpRight size={14}/></a>}
-        </div>
-    </section>;
 }
 
 export function DexPage({ markets, ready, links, follow }) {

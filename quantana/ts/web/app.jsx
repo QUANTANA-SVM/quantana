@@ -8,7 +8,9 @@ import { authorize, labelScope } from './proofs.mjs';
 import { Board, identity, stage, TokenMark } from './board.jsx';
 import { Bridge } from './bridge.jsx';
 import { NetworkLanding } from './landing.jsx';
-import { DexPage, WalletPage } from './ecosystem.jsx';
+import { DexPage } from './ecosystem.jsx';
+import { WalletPage } from './wallet-page.jsx';
+import { isToken2022, readAssets, readWalletActivity, tokenTransfer, walletReader } from './wallet-assets.mjs';
 import quantanaLogo from './quantana-logo.webp';
 import { LAUNCHPAD_HOST, readRoute, siteLinks } from './site-routes.mjs';
 import { DESCRIPTION_LIMIT } from './coin-media.mjs';
@@ -28,6 +30,7 @@ const diceFaces = [Dice1, Dice2, Dice3, Dice4, Dice5, Dice6];
 const fee = QTA;
 const capTokens = Number(CAP / TOK);
 const emptyBalances = { native: 0n, wrapped: 0n, tokens: 0n };
+const emptySend = { recipient: '', amount: '', mint: null };
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 const format = (atoms, unit = QTA) => fmt.format(Number(atoms) / Number(unit));
 function exact(value, unit = QTA) {
@@ -56,10 +59,11 @@ const prettyError = error => {
 
 function atoms(text, decimals) {
     const value = String(text).trim().replace(',', '.');
-    const match = /^(\d{1,12})(?:\.(\d*))?$/.exec(value);
+    const match = /^(\d{1,20})(?:\.(\d*))?$/.exec(value);
     if (!match || (match[2]?.length ?? 0) > decimals) throw new Error('Enter a valid amount.');
     const result = BigInt(match[1]) * 10n ** BigInt(decimals) + BigInt((match[2] ?? '').padEnd(decimals, '0'));
     if (result <= 0n) throw new Error('Amount must be greater than zero.');
+    if (result > 0xffff_ffff_ffff_ffffn) throw new Error('Amount exceeds the supported range.');
     return result;
 }
 
@@ -443,7 +447,9 @@ function App() {
     const [input, setInput] = useState('');
     const [modal, setModal] = useState(null);
     const [walletNext, setWalletNext] = useState(null);
-    const [sendDraft, setSendDraft] = useState({ recipient: '', amount: '' });
+    const [sendDraft, setSendDraft] = useState(emptySend);
+    const [portfolio, setPortfolio] = useState(null);
+    const [portfolioRefresh, setPortfolioRefresh] = useState(0);
     const [boardControls, setBoardControls] = useState({ search: '', filter: 'all', sort: 'raised' });
     const [watchlist, setWatchlist] = useState([]);
     const [pendingLaunch, setPendingLaunch] = useState(null);
@@ -461,6 +467,11 @@ function App() {
     const active = route.create || route.bridge || route.wallet ? null : route.market;
     const market = markets.find(item => item.curve === active && (!route.dex || item.pool));
     const snapshot = wallet && walletSnapshot?.wallet === wallet.address ? walletSnapshot : null;
+    const currentPortfolio = wallet && portfolio?.address === wallet.address ? portfolio : null;
+    const sendAsset = currentPortfolio?.assets?.find(asset => asset.mint === sendDraft.mint);
+    const sendSymbol = sendAsset ? assetLabel(sendAsset).symbol : sendDraft.mint ? 'tokens' : 'QUANTANA';
+    const sendBalance = sendDraft.mint ? sendAsset?.spendable : snapshot?.balances.native;
+    const sendUnit = sendAsset ? 10n ** BigInt(sendAsset.decimals) : QTA;
     const balanceReady = Boolean(snapshot && (!market || snapshot.mint === market.mint));
     const balances = snapshot ? { ...snapshot.balances, tokens: balanceReady ? snapshot.balances.tokens : 0n } : emptyBalances;
     const historyData = historySnapshot?.curve === active ? historySnapshot : null;
@@ -571,6 +582,25 @@ function App() {
         return () => clearInterval(timer);
     }, [app, wallet, market?.curve]);
 
+    useEffect(() => {
+        if (!route.wallet || !wallet) return;
+        const address = wallet.address;
+        const reader = walletReader(location.origin);
+        let cancelled = false;
+        let loading = false;
+        async function update() {
+            if (loading) return;
+            loading = true;
+            const [assets, activity] = await Promise.allSettled([readAssets(reader, address), readWalletActivity(reader, address)]);
+            if (!cancelled) setPortfolio({ address, assets: assets.status === 'fulfilled' ? assets.value : null,
+                activity: activity.status === 'fulfilled' ? activity.value : null });
+            loading = false;
+        }
+        void update();
+        const timer = setInterval(update, 15_000);
+        return () => { cancelled = true; clearInterval(timer); };
+    }, [route.wallet, wallet?.address, portfolioRefresh, message?.signature]);
+
     function refreshWalletData() {
         return refresh().catch(() => {
             setConnectionError('Market and wallet data could not refresh. Retrying automatically…');
@@ -615,6 +645,12 @@ function App() {
         navigate(`/?market=${row.curve}`);
     }
 
+    function assetLabel(asset) {
+        if (asset.wrapped) return { name: 'Wrapped QUANTANA', symbol: 'wQUANTANA' };
+        const coin = markets.find(market => market.mint === asset.mint);
+        return coin ? { ...identity(coin), coin } : { name: 'Token', symbol: short(asset.mint) };
+    }
+
     function toggleWatch(mint) {
         const next = watchlist.includes(mint) ? watchlist.filter(item => item !== mint) : [...watchlist, mint];
         setWatchlist(next);
@@ -641,7 +677,14 @@ function App() {
     }
 
     function openSend() {
+        if (sendDraft.mint) setSendDraft(emptySend);
         if (requireWallet('send')) { setWarning(''); setModal('send'); }
+    }
+
+    function sendToken(asset) {
+        setSendDraft({ ...emptySend, mint: asset.mint });
+        setWarning('');
+        setModal('send');
     }
 
     function openUnwrap() {
@@ -705,7 +748,7 @@ function App() {
             savePendingReview({ ...review, prepared });
             const signature = await app.submit(prepared, Boolean(review.prepared));
             done(signature, review.success ?? 'Transaction confirmed');
-            if (review.transfer) setSendDraft({ recipient: '', amount: '' });
+            if (review.transfer) setSendDraft(emptySend);
             savePendingReview(null);
             setReview(null); setInput('');
             refreshWalletData();
@@ -765,23 +808,40 @@ function App() {
         } finally { setBusy(false); }
     }
 
-    function transfer(event) {
+    async function transfer(event) {
         event.preventDefault();
+        if (busy) return;
         if (pendingReview) { setModal(null); showPending(); return; }
         const data = new FormData(event.currentTarget);
+        setBusy(true);
         try {
-            const amount = atoms(data.get('amount'), 9);
+            if (sendDraft.mint && !sendAsset) throw new Error('Refresh your token balance and try again.');
+            const amount = atoms(data.get('amount'), sendAsset?.decimals ?? 9);
             let recipient;
             try { recipient = key(String(data.get('recipient')).trim()); }
             catch { throw new Error('Enter a valid Quantana recipient address.'); }
             if (recipient.toBase58() === wallet.address || recipient.equals(PublicKey.default)) throw new Error('Enter a different recipient address.');
             if (!snapshot) throw new Error('Wait for your wallet balance to load.');
-            if (amount >= balances.native) throw new Error('Leave enough QUANTANA to pay the network fee.');
+            if ((sendAsset ? 0n : amount) >= balances.native) throw new Error('Leave enough QUANTANA to pay the network fee.');
+            const owner = key(wallet.address);
+            let instructions;
+            if (sendAsset) {
+                const account = await app.chain.getAccountInfo(recipient);
+                if (account && (!account.owner.equals(SystemProgram.programId) || account.data.length || account.executable)) {
+                    throw new Error('Enter the recipient wallet address on Quantana.');
+                }
+                instructions = tokenTransfer(sendAsset, owner, recipient, amount);
+            } else {
+                instructions = [SystemProgram.transfer({ fromPubkey: owner, toPubkey: recipient, lamports: amount })];
+            }
             setWarning('');
             setModal(null);
-            setReview({ title: 'Review transfer', transfer: true, draft: sendDraft, rows: [['Recipient', recipient.toBase58()], ['Amount', `${exact(amount)} QUANTANA`]],
-                instructions: [SystemProgram.transfer({ fromPubkey: key(wallet.address), toPubkey: recipient, lamports: amount })] });
+            const rows = [['Recipient', recipient.toBase58()], ['Amount', `${exact(amount, sendUnit)} ${sendSymbol}`]];
+            if (sendAsset) rows.push(['Mint', sendAsset.mint]);
+            setReview({ title: 'Review transfer', transfer: true, draft: sendDraft, rows, instructions,
+                tokenExtensions: Boolean(sendAsset && isToken2022(sendAsset)) });
         } catch (err) { setWarning(prettyError(err)); }
+        finally { setBusy(false); }
     }
 
     const needsLaunchFunds = Boolean(wallet && balanceReady && !pendingLaunch && balances.native <= fee);
@@ -804,7 +864,7 @@ function App() {
                         <path fill="white" d="M714.163 519.284L1160.89 0H1055.03L667.137 450.887L357.328 0H0L468.492 681.821L0 1226.37H105.866L515.491 750.218L842.672 1226.37H1200L714.137 519.284H714.163ZM569.165 687.828L521.697 619.934L144.011 79.6944H306.615L611.412 515.685L658.88 583.579L1055.08 1150.3H892.476L569.165 687.854V687.828Z"/>
                     </svg>
                 </a>}
-                <button type="button" aria-label="Send QUANTANA" onClick={openSend}>Send</button>
+                <a aria-current={route.wallet ? 'page' : undefined} href={links.wallet} onClick={follow}>Wallet</a>
             </nav>
             <div className="top-actions"><button type="button" className="wallet-button" disabled={!config || restoringWallet} onClick={openWallet}><WalletIcon size={15}/>{walletTitle}</button></div>
         </div></header>
@@ -816,9 +876,10 @@ function App() {
             {pendingReview && !review && <div className="alert-bar" role="status"><span>Transaction awaiting confirmation</span>
                 <button type="button" className="text-button" onClick={showPending}>Check pending transaction</button></div>}
             {warning && !modal && !route.create && <div className="alert-bar" role="alert">{warning}<button className="icon-btn" aria-label="Dismiss message" onClick={() => setWarning('')}><X size={16}/></button></div>}
-            {route.wallet ? <WalletPage wallet={wallet} balanceReady={balanceReady} balance={format(balances.native)} empty={balances.native === 0n}
-                wrapped={balances.wrapped}
-                links={links} follow={follow} openWallet={openWallet} send={openSend} unwrap={openUnwrap}/>
+            {route.wallet ? <WalletPage wallet={wallet} balanceReady={balanceReady} balance={balances.native} wrapped={balances.wrapped}
+                portfolio={currentPortfolio} assetLabel={assetLabel} exact={exact} ready={Boolean(config && !restoringWallet)}
+                links={links} follow={follow} openWallet={openWallet} send={openSend} sendToken={sendToken} unwrap={openUnwrap}
+                refresh={() => { setPortfolioRefresh(value => value + 1); refreshWalletData(); }}/>
                 : route.bridge ? config ? <Bridge app={app} api={api} atoms={atoms} balance={balances.native} genesis={config.genesis} wallet={wallet}
                 openWallet={() => requireWallet()} refreshWallet={refreshWalletData} prettyError={prettyError}/>
                 : <div className="empty"><h1>Bridge</h1><p>Connecting to Quantana…</p></div>
@@ -910,13 +971,13 @@ function App() {
                 if (next && walletNext && walletNext !== 'send') { setModal(null); setWalletNext(null); }
             }} close={() => { setModal(null); setWalletNext(null); }}
             continueToSend={walletNext === 'send' ? () => { setWalletNext(null); setModal('send'); } : null}/>}
-        {modal === 'send' && <Modal title="Send QUANTANA" close={() => { setModal(null); setWarning(''); }}>
+        {modal === 'send' && wallet && <Modal title={`Send ${sendSymbol}`} close={() => { if (!busy) { setModal(null); setWarning(''); } }}>
             <form className="modal-form" onSubmit={transfer}>
                 <label>Recipient address<input name="recipient" value={sendDraft.recipient} onChange={event => setSendDraft({ ...sendDraft, recipient: event.target.value })} required autoComplete="off" placeholder="Quantana address"/></label>
-                <label>Amount QUANTANA<input name="amount" value={sendDraft.amount} onChange={event => setSendDraft({ ...sendDraft, amount: event.target.value })} inputMode="decimal" required placeholder="0.00"/></label>
-                <p className="muted small">Available: {snapshot ? `${exact(balances.native)} QUANTANA` : 'checking balance…'}</p>
+                <label>Amount {sendSymbol}<input name="amount" value={sendDraft.amount} onChange={event => setSendDraft({ ...sendDraft, amount: event.target.value })} inputMode="decimal" required placeholder="0.00"/></label>
+                <p className="muted small">Available: {sendBalance === undefined ? 'checking balance…' : `${exact(sendBalance, sendUnit)} ${sendSymbol}`}</p>
                 {warning && <p className="error" role="alert">{warning}</p>}
-                <button className="primary" type="submit" disabled={!snapshot}>Review transfer <ArrowRight size={17}/></button>
+                <button className="primary" type="submit" disabled={!snapshot || sendBalance === undefined || busy}>{busy ? 'Checking recipient…' : 'Review transfer'} <ArrowRight size={17}/></button>
             </form>
         </Modal>}
         {review && <Modal key={review.title} title={review.title} close={() => {
@@ -929,6 +990,7 @@ function App() {
         }}><div className="modal-form">
             <dl className="review-rows">{review.rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
             <p className="muted small">Network fees apply. New accounts may also require a rent deposit.</p>
+            {review.tokenExtensions && <p className="muted small">Token-2022 extensions may change how many tokens the recipient receives.</p>}
             {review.error && <p className="error" role="alert">{review.error}</p>}
             {!review.finished && <button className="primary" disabled={busy} onClick={submitReview}>{busy ? 'Confirming…' : review.prepared ? 'Check transaction' : 'Sign with Falcon‑512'} <ArrowRight size={17}/></button>}
             {review.transfer && !review.prepared && <button className="text-button" type="button" disabled={busy} onClick={() => {

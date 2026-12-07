@@ -30,6 +30,10 @@ Open `http://127.0.0.1:4173/`. The Node service reads the deployment configurati
 
 ## Browser wallet
 
+The [wallet dashboard](https://quantana.technology/wallet) shows native QUANTANA, wrapped QUANTANA, SPL Token and Token-2022 balances, and recent transactions for the wallet address. Select **Receive** to copy the Quantana address or use **Send** next to a balance to review a transfer. Token sends use the recipient's associated token account and can create it at the sender's expense. The network enforces mint extensions during transaction simulation and execution.
+
+The balance list and per-asset send entry adapt [Project Serum's Sollet balance list](https://github.com/project-serum/spl-token-wallet/blob/125d59f12b19db1a8df0d3894643756c1b62f0bf/src/components/BalancesList.js). [Apache 2.0 license](ts/web/SOLLET-LICENSE)
+
 Open **Create wallet**, then **Generate recovery code**. The browser generates 256 bits of randomness through Web Crypto. A `QTA1-` code encodes a 32-byte seed and a three-byte SHA-256 checksum in base64url. The SDK hashes the seed with a recovery domain and an attempt counter, derives a candidate padded Falcon keypair, and uses the first off-curve address. Save the code before confirming. It can unlock the same address locally or restore it in another browser profile, device, or Quantana origin.
 
 The vault uses AES-256-GCM with a PBKDF2-SHA-256 key derived using 600,000 iterations. The vault is stored in origin-scoped browser storage. **Download backup** exports the encrypted record. Existing password-based vaults continue to use their original password. A new wallet can be added from the unlock screen while the original encrypted entry remains available for later unlock. The service receives signed transaction bytes or scoped Falcon proofs. The recovery code and signing key stay in the wallet.
