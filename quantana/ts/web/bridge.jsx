@@ -102,6 +102,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
     const recipient = addressDeposit && !fromSolana ? recipientInput.trim() : null;
     const recipientReady = !addressDeposit || fromSolana || validRecipient(recipient);
     const bridgeFee = addressDeposit && fromSolana ? BigInt(route.depositFeeAtoms) : 0n;
+    const minimumAmount = fromSolana ? BigInt(route?.minForwardAtoms ?? '1') : 1n;
 
     const available = route && !awaitingMint ? fromSolana
         ? BigInt(route.forwardAvailableAtoms ?? '0')
@@ -195,7 +196,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
 
     const target = destination(source);
     const address = network => network === 'solana' ? addressDeposit ? recipient : route?.testSolanaWallet : wallet?.address;
-    const canReview = Boolean(app && route && !routeError && recipientReady && amount && amount <= available);
+    const canReview = Boolean(app && route && !routeError && recipientReady && amount >= minimumAmount && amount <= available);
     function startReview(event) {
         event.preventDefault();
         if (!wallet) { openWallet(); return; }
@@ -255,6 +256,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                             {recipientInput && !recipientReady && <p className="error">Enter a valid Solana wallet address.</p>}
                             <div className="bridge-available"><span>Available for this route</span><strong>{route && (source === 'solana' || wallet) ? `${display(available)} ${assetSymbol}` : '—'}</strong></div>
                             {input && !amount && <p className="error">Enter a positive amount with up to 6 decimal places.</p>}
+                            {amount > 0n && amount < minimumAmount && <p className="error">Minimum deposit: {display(minimumAmount)} {assetSymbol}.</p>}
                             {amount > available && route && wallet && <p className="error">{source === 'quantana' && amount > spendable
                                 ? 'Keep enough QUANTANA to pay the network fee.'
                                 : 'Amount exceeds the available balance or route reserve.'}</p>}
@@ -266,6 +268,7 @@ export function Bridge({ app, api, atoms, balance, genesis, wallet, openWallet, 
                 <h2>Route details</h2>
                 <dl className="review-rows">
                     <div><dt>Rate</dt><dd>1:1</dd></div>
+                    {route?.minForwardAtoms && <div><dt>Minimum Solana deposit</dt><dd>{display(BigInt(route.minForwardAtoms))} {assetSymbol}</dd></div>}
                     <div><dt>Token program</dt><dd>{route?.solanaTokenProgram === 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' ? 'SPL Token' : 'Token-2022'}</dd></div>
                     {route && <div><dt>{networkName.solana} mint</dt><dd><CopyValue value={route.mint} label="Solana mint"/></dd></div>}
                     <div><dt>Route capacity</dt><dd>{route?.capacityAtoms ? `${display(BigInt(route.capacityAtoms))} QUANTANA` : '—'}</dd></div>
