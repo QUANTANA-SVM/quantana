@@ -5,7 +5,7 @@ export const EXPLORER_HOST = `explorer.${SITE_HOST}`;
 
 const launchpadPaths = ['/', '/board', '/create'];
 const bridgePaths = ['/', '/bridge'];
-const ecosystemPaths = ['/wallet', '/faucet', '/dex'];
+const ecosystemPaths = ['/wallet', '/dex'];
 const legacyPaths = [...launchpadPaths, '/bridge', ...ecosystemPaths];
 
 export function isAppPage(hostname, pathname) {
@@ -22,7 +22,6 @@ export function readRoute({ hostname, pathname, search }) {
         create: pathname === '/create',
         bridge: hostname === BRIDGE_HOST || pathname === '/bridge',
         wallet: pathname === '/wallet',
-        faucet: pathname === '/faucet',
         dex: pathname === '/dex',
         market: query.get('market'),
     };

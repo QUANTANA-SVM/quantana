@@ -4,7 +4,7 @@ The web app combines the [network overview](https://quantana.technology/), [Laun
 
 The coin board retains the featured-coin and card-grid flow adapted from the MIT-licensed [2024 Pump-style frontend](https://github.com/bharathbabu3017/pump-fun-clone-evm/tree/eb2684db482d28bb9b5d865f316fb6234e642655/frontend). [Upstream MIT notice](ts/web/BOARD-LICENSE)
 
-The [Ecosystem section](https://quantana.technology/#ecosystem) links the [Wallet](https://quantana.technology/wallet), [Faucet](https://quantana.technology/faucet), and [DEX](https://quantana.technology/dex) pages. All three use the same origin-scoped Falcon wallet. The DEX lists graduated pools from the live ledger and opens their existing quote and trade forms. The landing shows finalized native supply and the operating fee policy.
+The [Ecosystem section](https://quantana.technology/#ecosystem) links the [Wallet](https://quantana.technology/wallet), [Launchpad](https://quantana.technology/board), [DEX](https://quantana.technology/dex), Explorer, and Bridge. The wallet and trading pages use the same origin-scoped Falcon wallet. The DEX lists graduated pools from the live ledger and opens their existing quote and trade forms. The landing shows finalized native supply and the operating fee policy.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ Open `http://127.0.0.1:4173/`. The Node service reads the deployment configurati
 | Setting | Default or purpose |
 | --- | --- |
 | `QTA_LAUNCHPAD_CONFIG` | `quantana-state/launchpad/config.json`. Includes the loopback RPC, genesis, Launchpad and Raydium program IDs, and admin and fee accounts. |
-| `QTA_WEB_STATE` | `quantana-state/web`. Stores creator-signed metadata, images, and faucet claims. |
+| `QTA_WEB_STATE` | `quantana-state/web`. Stores creator-signed metadata and images. |
 | `QTA_CUSTODY_BRIDGE_DIR` | `quantana-state/custody-bridge`. See the [Bridge guide](BRIDGE.md#local-setup) for required test fixtures. |
 | `QTA_BRIDGE_PENDING_CAPACITY_ATOMS` | Enables the public prelaunch state and sets its displayed capacity in six-decimal route units. Transfer endpoints are closed in this state. |
 | `QTA_WEB_PORT` | `4173` on loopback. |
@@ -38,7 +38,7 @@ The vault uses AES-256-GCM with a PBKDF2-SHA-256 key derived using 600,000 itera
 
 **Check pending transaction** recovers from a lost response by looking up the submitted signature and retrying the same bytes while valid. An expired or failed transaction returns to review. The standalone wallet works without browser extensions. Standard Solana wallet integrations do not provide Quantana Falcon signing.
 
-If `faucet.json` exists in web state, **Get 5 QUANTANA** uses that funded Falcon wallet. The service records one claim per address and stores the signed transfer before submission. This is a demonstration faucet.
+Copy the wallet address to receive native QUANTANA from another Quantana account. The public web app has no faucet. The local test validator supports airdrops for development.
 
 ## Coin details and trading
 

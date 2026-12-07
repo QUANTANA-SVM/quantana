@@ -207,7 +207,7 @@ npm test --prefix quantana/ts
 | Validator infrastructure | Agave's existing consensus and classical cryptography for identities, votes, gossip, shreds, and transport. |
 | Programs and keys | Standard programs can require a valid SVM signer. Some Quantana demo programs also require the top-level Falcon marker. Classic deployment paths use Ed25519. |
 | Browser | Local key derivation and signing. Vault data uses AES-256-GCM and PBKDF2-SHA-256. A session depends on the integrity of the browser and the served JavaScript. |
-| Bridge | A custodial, finalized-source test route with a trusted backend. The Solana side uses Ed25519. The faucet and bridge are for test assets. |
+| Bridge | A custodial, finalized-source test route with a trusted backend. The Solana side uses Ed25519. Local bridge tests use test assets. |
 | Validation | One- and three-validator local setups, browser flows, and separate Docker smoke tests. Sustained WAN operation and rolling upgrades across mixed validator versions remain unverified. |
 
 Falcon account addresses are bound to their public keys. Recover with the original wallet file, backup, or recovery code. A new key changes the address. Quantana ships its own browser wallet and SDKs for this network.

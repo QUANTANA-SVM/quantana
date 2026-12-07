@@ -3,18 +3,18 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { falcon512padded } from '@noble/post-quantum/falcon.js';
-import { PublicKey, SystemProgram } from '@solana/web3.js';
-import { addressFromFalconKey, Wallet } from '../dist/sdk.js';
+import { PublicKey } from '@solana/web3.js';
+import { addressFromFalconKey } from '../dist/sdk.js';
 import { createSolanaRpc } from '@solana/kit';
 import { connectLaunchpad } from '../launchpad-client.mjs';
-import { faucetScope, labelScope, proofDigest } from './proofs.mjs';
+import { labelScope, proofDigest } from './proofs.mjs';
 import { DESCRIPTION_LIMIT, imageDigest, imageExtension, MAX_IMAGE_BYTES, validCoinImage } from './coin-media.mjs';
 import { coinLinks } from './coin-links.mjs';
 import { recentTrades } from './trade-history.mjs';
 import { bridgeService } from './bridge-service.mjs';
 import { networkSnapshot } from './network.mjs';
 import { explorerCommand } from './explorer-rpc.mjs';
-import { EXPLORER_HOST, isAppPage } from './site-routes.mjs';
+import { EXPLORER_HOST, isAppPage, siteLinks } from './site-routes.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const state = resolve(process.env.QTA_WEB_STATE ?? join(root, 'quantana-state/web'));
@@ -39,7 +39,6 @@ for (const value of publicOrigins) {
     originsByHost.set(publicUrl.host, publicUrl.origin);
 }
 const www = fileURLToPath(new URL('../dist/web/', import.meta.url));
-const drip = 5_000_000_000n;
 const media = join(state, 'media');
 await mkdir(media, { recursive: true, mode: 0o700 });
 
@@ -53,16 +52,7 @@ async function readObject(path) {
 }
 
 const labelsPath = join(state, 'labels.json');
-const claimsPath = join(state, 'claims.json');
 const labels = new Map(Object.entries(await readObject(labelsPath)));
-const claims = new Map(Object.entries(await readObject(claimsPath)));
-const faucetPath = join(state, 'faucet.json');
-let faucet;
-try {
-    faucet = Wallet.import(JSON.parse(await readFile(faucetPath, 'utf8')));
-} catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-}
 let writes = Promise.resolve();
 function serialized(work) {
     const next = writes.then(work);
@@ -173,6 +163,10 @@ createServer(async (req, res) => {
         if (hostname === EXPLORER_HOST && pathname !== '/explorer-rpc') {
             throw new RequestError(404, 'Page not found.');
         }
+        if (req.method === 'GET' && pathname === '/faucet') {
+            res.writeHead(308, { location: siteLinks({ hostname }, appSubdomains).wallet });
+            return res.end();
+        }
         if (req.method === 'GET' && pathname === '/api/network') {
             const snapshot = await readNetwork().catch(error => {
                 console.error(error.message.slice(0, 300));
@@ -181,7 +175,8 @@ createServer(async (req, res) => {
             return sendJson(res, 200, snapshot);
         }
         if (req.method === 'GET' && pathname === '/api/config') {
-            return sendJson(res, 200, { genesis, launchpad, raydium, admin, fee, faucet: Boolean(faucet), drip: drip.toString(),
+            // Older open browser tabs still read the former faucet fields.
+            return sendJson(res, 200, { genesis, launchpad, raydium, admin, fee, faucet: false, drip: '0',
                 appSubdomains, validatorRewards: config.validatorRewards ?? null });
         }
         if (req.method === 'GET' && pathname === '/api/labels') return sendJson(res, 200, Object.fromEntries(labels));
@@ -280,52 +275,6 @@ createServer(async (req, res) => {
             }
             res.writeHead(200, { 'content-type': mime[filename.split('.').at(-1)], 'cache-control': 'public, max-age=31536000, immutable' });
             return res.end(bytes);
-        }
-        if (req.method === 'POST' && pathname === '/api/faucet') {
-            if (!faucet) throw new RequestError(503, 'The faucet is not funded yet.');
-            const input = await body(req);
-            verify(input, faucetScope(genesis, input.address));
-            const result = await serialized(async () => {
-                const prior = claims.get(input.address);
-                if (prior?.signature && !prior.wire) return { signature: prior.signature, atoms: drip.toString(), alreadyClaimed: true };
-                if (prior && !prior.wire) throw new RequestError(409, 'This wallet already has a faucet request. Check the wallet balance.');
-                const persist = async record => {
-                    const next = new Map(claims);
-                    if (record) next.set(input.address, record);
-                    else next.delete(input.address);
-                    await save(claimsPath, next);
-                    if (record) claims.set(input.address, record);
-                    else claims.delete(input.address);
-                };
-                let prepared;
-                let requested;
-                if (prior) {
-                    prepared = { ...prior, wire: Buffer.from(prior.wire, 'base64') };
-                    requested = prior.requested;
-                } else {
-                    const payer = new PublicKey(faucet.address);
-                    const balance = BigInt(await app.chain.getBalance(payer));
-                    const rent = BigInt(await app.chain.getMinimumBalanceForRentExemption(0));
-                    if (balance < drip + rent + 5_000n) throw new RequestError(503, 'The test faucet has run out. Try again after it is refilled.');
-                    prepared = await app.prepare(faucet, [SystemProgram.transfer({
-                        fromPubkey: payer, toPubkey: new PublicKey(input.address), lamports: drip,
-                    })]);
-                    requested = new Date().toISOString();
-                    await persist({ ...prepared, requested, wire: Buffer.from(prepared.wire).toString('base64') });
-                }
-                try {
-                    const signature = await app.submit(prepared, Boolean(prior));
-                    await persist({ requested, signature });
-                    return { signature, atoms: drip.toString() };
-                } catch (error) {
-                    if (error.mayResign) {
-                        await persist(null);
-                        throw new RequestError(503, 'The faucet transfer did not go through. You can try again.');
-                    }
-                    throw new RequestError(503, 'The faucet is checking your previous request. Try again to see its status.');
-                }
-            });
-            return sendJson(res, 200, result);
         }
         const appPage = isAppPage(hostname, pathname);
         if (req.method === 'GET' && (appPage || pathname === '/BOARD-LICENSE.txt' || /^\/(?:assets\/)?[a-zA-Z0-9._-]+\.(?:js|css|woff2?|png|webp)$/.test(pathname))) {

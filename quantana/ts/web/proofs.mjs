@@ -1,6 +1,5 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 
-export const faucetScope = (genesis, address) => ['faucet', genesis, address];
 export const bridgeScope = (route, source, wallet, amount, nonce, recipient) =>
     ['custody-bridge-v1', route.solanaGenesis, route.quantanaGenesis, route.mint,
         route.solanaVault, route.quantanaVault, source, wallet, amount, nonce, ...(recipient ? ['recipient', recipient] : [])];

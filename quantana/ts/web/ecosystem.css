@@ -30,12 +30,11 @@
 .ecosystem-page-heading p { margin-top: 7px; color: var(--muted); }
 .ecosystem-panel { display: grid; justify-items: start; gap: 14px; padding: clamp(16px, 3vw, 25px); }
 .ecosystem-panel .copy-row { width: 100%; }
-.ecosystem-panel .copy-row .mono, .ecosystem-address { overflow-wrap: anywhere; }
+.ecosystem-panel .copy-row .mono { overflow-wrap: anywhere; }
 .ecosystem-balance { margin: 0; }
 .ecosystem-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .ecosystem-link { display: inline-flex; align-items: center; gap: 6px; color: var(--signal); font-size: 13px; }
-.faucet-claim { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.order-panel .faucet-claim { margin-top: 10px; }
+.order-panel .receive-funds { margin-top: 10px; }
 .dex-list { overflow: hidden; }
 .dex-list-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px; border-bottom: 1px solid var(--stroke); }
 .dex-list-head h2 { font-size: 17px; }
