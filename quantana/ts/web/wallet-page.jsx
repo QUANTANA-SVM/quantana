@@ -90,7 +90,6 @@ export function WalletPage({ wallet, balanceReady, balance, wrapped, portfolio, 
             {wallet && <button type="button" className="secondary wallet-refresh" onClick={refresh}><RefreshCw size={15}/> Refresh</button>}
         </header>
         <div className="wallet-overview">
-            <div className="wallet-orbit" aria-hidden="true"><img src={quantanaLogo} alt="" width="380" height="380"/></div>
             <div className="wallet-overview-content">
                 <p className="muted">{wallet ? 'Native balance' : 'Falcon‑512 wallet'}</p>
                 <p className="wallet-value mono">{wallet ? balanceReady ? exact(balance) : '—' : 'Your assets'}{wallet && <small>QUANTANA</small>}</p>

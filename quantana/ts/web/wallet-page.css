@@ -4,11 +4,13 @@
 .wallet-heading p { margin-top: 6px; font-size: 13px; }
 .wallet-refresh { flex-shrink: 0; }
 .wallet-overview {
-    position: relative; isolation: isolate; overflow: hidden;
-    background: #100a11; border: 1px solid #4b3948; border-radius: 17px;
+    background-color: #100a11;
+    background-image: linear-gradient(90deg, #100a11 22%, #100a1100 62%), url('./wallet-cover.webp');
+    background-position: center, right center;
+    background-size: cover, auto 116%;
+    background-repeat: no-repeat;
+    border: 1px solid #4b3948; border-radius: 17px;
 }
-.wallet-orbit { position: absolute; z-index: -1; inset: 0; overflow: hidden; }
-.wallet-orbit img { position: absolute; object-fit: contain; width: min(54%, 460px); height: auto; right: 3%; top: 50%; transform: translateY(-50%); opacity: .68; mix-blend-mode: screen; }
 .wallet-overview-content { padding: clamp(22px, 5vw, 44px); }
 .wallet-overview-content > p:first-child { font-size: 14px; }
 .wallet-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin: 8px 0 0;
@@ -48,7 +50,11 @@
 .wallet-receive input { min-width: 0; }
 @media (max-width: 660px) {
     .wallet-panels { grid-template-columns: 1fr; }
-    .wallet-orbit img { width: 72%; right: -9%; opacity: .44; }
+    .wallet-overview {
+        background-image: linear-gradient(90deg, #100a11 10%, #100a11df 45%, #100a1140), url('./wallet-cover.webp');
+        background-position: center, right bottom;
+        background-size: cover, auto 78%;
+    }
     .wallet-table header, .wallet-table li, .wallet-activity li a { padding-inline: 12px; }
     .wallet-activity li { padding: 0; }
 }
