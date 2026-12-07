@@ -380,6 +380,7 @@ nav > .bracket { display: inline-flex; }
 .topbar nav > * { align-content: center; font: 450 14px/1 'Inter Variable', Inter, sans-serif; white-space: nowrap; }
 .topbar nav > [aria-current=page] { color: #fff5ee; }
 .topbar nav > .x-link { min-width: 24px; }
+.topbar nav > .github-link svg { display: none; }
 .top-actions { margin-left: 0; }
 .primary, .wallet-button, .create-link {
     color: var(--signal-ink); background: var(--signal); border: 1px solid #ffffff70;
@@ -407,4 +408,14 @@ nav > .bracket { display: inline-flex; }
     .top-actions { margin-left: auto; }
     .topbar nav { flex-basis: 100%; margin-left: 0; order: 2; justify-content: space-between; gap: 8px; min-height: 28px; }
     .topbar nav > * { font-size: 12px; padding: 0; }
+}
+@media (max-width: 430px) {
+    .topbar-home .topbar-inner nav { gap: 4px; }
+    .topbar-home nav > .x-link { min-width: 18px; }
+    .topbar nav > .github-link span { display: none; }
+    .topbar nav > .github-link svg { display: block; }
+}
+@media (max-width: 340px) {
+    .topbar-home .topbar-inner nav { gap: 3px; }
+    .topbar-home .topbar-inner nav > * { font-size: 10px; }
 }
