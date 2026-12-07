@@ -10,6 +10,7 @@ crate-type = ["cdylib", "lib"]
 
 [features]
 default = []
+fee-split = []
 no-entrypoint = []
 no-idl = []
 no-log-ix-name = []

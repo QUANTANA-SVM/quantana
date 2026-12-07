@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { falcon512padded } from '@noble/post-quantum/falcon.js';
 import { PublicKey, SystemProgram } from '@solana/web3.js';
 import { addressFromFalconKey, Wallet } from '../dist/sdk.js';
+import { createSolanaRpc } from '@solana/kit';
 import { connectLaunchpad } from '../launchpad-client.mjs';
 import { faucetScope, labelScope, proofDigest } from './proofs.mjs';
 import { DESCRIPTION_LIMIT, imageDigest, imageExtension, MAX_IMAGE_BYTES, validCoinImage } from './coin-media.mjs';
@@ -149,7 +150,12 @@ async function localRpc(method, params = []) {
     if (error) throw new Error(`${method}: ${error.message}`);
     return result;
 }
-const readNetwork = networkSnapshot(localRpc, genesis);
+const supplyRpc = createSolanaRpc(config.rpc);
+const readNetwork = networkSnapshot(localRpc, genesis, async () => {
+    const { value } = await supplyRpc.getSupply({ commitment: 'finalized', excludeNonCirculatingAccountsList: true })
+        .send({ abortSignal: AbortSignal.timeout(5000) });
+    return value.total.toString();
+});
 const mime = { png: 'image/png', webp: 'image/webp', txt: 'text/plain; charset=utf-8', html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', woff: 'font/woff' };
 
 createServer(async (req, res) => {
@@ -175,7 +181,8 @@ createServer(async (req, res) => {
             return sendJson(res, 200, snapshot);
         }
         if (req.method === 'GET' && pathname === '/api/config') {
-            return sendJson(res, 200, { genesis, launchpad, raydium, admin, fee, faucet: Boolean(faucet), drip: drip.toString(), appSubdomains });
+            return sendJson(res, 200, { genesis, launchpad, raydium, admin, fee, faucet: Boolean(faucet), drip: drip.toString(),
+                appSubdomains, validatorRewards: config.validatorRewards ?? null });
         }
         if (req.method === 'GET' && pathname === '/api/labels') return sendJson(res, 200, Object.fromEntries(labels));
         if (req.method === 'GET' && pathname === '/api/bridge') return sendJson(res, 200, await bridge.status());

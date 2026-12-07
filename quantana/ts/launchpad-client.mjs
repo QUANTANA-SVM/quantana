@@ -22,6 +22,7 @@ const quote = NATIVE_MINT_2022;
 const token = TOKEN_PROGRAM_ID;
 const quoteProgram = TOKEN_2022_PROGRAM_ID;
 const associated = ASSOCIATED_TOKEN_PROGRAM_ID;
+export const INCINERATOR = '1nc1nerator11111111111111111111111111111111';
 const key = value => new PublicKey(value);
 const r = pubkey => ({ pubkey, isSigner: false, isWritable: false });
 const w = pubkey => ({ pubkey, isSigner: false, isWritable: true });
@@ -64,6 +65,8 @@ export async function connectLaunchpad(config, url = config.rpc) {
     const raydium = key(config.raydium);
     const admin = key(config.admin);
     const fee = key(config.fee);
+    const feeRecipients = config.validatorRewards ? [key(INCINERATOR), key(config.validatorRewards)] : [];
+    const feeDestinations = () => feeRecipients.map(w);
     if (!fee.equals(ata(quote, admin, quoteProgram))) throw new Error('Unexpected Raydium fee account');
     const index = Buffer.alloc(2);
     const ammConfig = pda(raydium, 'amm_config', index);
@@ -126,14 +129,14 @@ export async function connectLaunchpad(config, url = config.rpc) {
         const curve = pda(launchpad, 'curve', user, u64(nonce));
         const { mint, vault, inventory } = addresses(curve);
         return { curve, mint, instruction: ix(launchpad, 'launch', [
-            s(user), w(admin), w(curve), w(mint), w(vault), w(inventory), r(token), r(system),
+            s(user), w(admin), w(curve), w(mint), w(vault), w(inventory), r(token), r(system), ...feeDestinations(),
         ], u64(nonce)) };
     }
 
     function tradeIxs(user, curve, side, amount, limit) {
         const { mint, vault, inventory } = addresses(curve);
         const trade = ix(launchpad, side, [
-            s(user), w(admin), w(curve), r(mint), w(vault), w(inventory), w(ata(mint, user)), r(token), r(system),
+            s(user), w(admin), w(curve), r(mint), w(vault), w(inventory), w(ata(mint, user)), r(token), r(system), ...feeDestinations(),
         ], u64(amount), u64(limit));
         return side === 'buy' ? [createAta(user, mint, user), trade] : [trade];
     }
@@ -145,11 +148,11 @@ export async function connectLaunchpad(config, url = config.rpc) {
             s(user), w(admin), w(curve), r(mint), w(vault), w(inventory), r(quote), w(ata(quote, vault, quoteProgram)),
             r(raydium), r(ammConfig), r(ammAuthority), w(pool), w(lpMint), w(ata(lpMint, vault)),
             w(baseVault), w(quoteVault), w(fee), w(observation), r(token), r(quoteProgram), r(associated),
-            r(system), r(SYSVAR_RENT_PUBKEY),
+            r(system), r(SYSVAR_RENT_PUBKEY), ...feeDestinations(),
         ])];
     }
 
-    function swapIxs(user, mint, side, amount, minimum) {
+    function swapIxs(user, mint, side, amount, minimum, curve) {
         const { pool, baseVault, quoteVault, observation } = poolAddresses(mint);
         const baseAta = ata(mint, user);
         const quoteAta = ata(quote, user, quoteProgram);
@@ -161,10 +164,18 @@ export async function connectLaunchpad(config, url = config.rpc) {
             instructions.push(SystemProgram.transfer({ fromPubkey: user, toPubkey: quoteAta, lamports: amount }));
             instructions.push(createSyncNativeInstruction(quoteAta, quoteProgram));
         }
-        instructions.push(ix(raydium, 'swap_base_input', [
-            s(user), r(ammAuthority), r(ammConfig), w(pool),
+        const accounts = [
+            r(ammAuthority), r(ammConfig), w(pool),
             input[0], output[0], input[1], output[1], input[2], output[2], input[3], output[3], w(observation),
-        ], u64(amount), u64(minimum)));
+        ];
+        if (feeRecipients.length) {
+            if (!curve) throw new Error('Provide the graduated curve for a DEX fee-split swap');
+            instructions.push(ix(launchpad, 'dex_swap', [
+                s(user), w(admin), r(curve), r(raydium), r(system), ...accounts, ...feeDestinations(),
+            ], u64(amount), u64(minimum)));
+        } else {
+            instructions.push(ix(raydium, 'swap_base_input', [s(user), ...accounts], u64(amount), u64(minimum)));
+        }
         return instructions;
     }
 

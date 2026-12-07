@@ -5,7 +5,8 @@ export const EXPLORER_HOST = `explorer.${SITE_HOST}`;
 
 const launchpadPaths = ['/', '/board', '/create'];
 const bridgePaths = ['/', '/bridge'];
-const legacyPaths = [...launchpadPaths, '/bridge'];
+const ecosystemPaths = ['/wallet', '/faucet', '/dex'];
+const legacyPaths = [...launchpadPaths, '/bridge', ...ecosystemPaths];
 
 export function isAppPage(hostname, pathname) {
     if (hostname === EXPLORER_HOST) return false;
@@ -20,18 +21,23 @@ export function readRoute({ hostname, pathname, search }) {
         home: hostname !== LAUNCHPAD_HOST && hostname !== BRIDGE_HOST && pathname === '/' && !query.has('market'),
         create: pathname === '/create',
         bridge: hostname === BRIDGE_HOST || pathname === '/bridge',
+        wallet: pathname === '/wallet',
+        faucet: pathname === '/faucet',
+        dex: pathname === '/dex',
         market: query.get('market'),
     };
 }
 
 export function siteLinks({ hostname }, useSubdomains) {
+    const ecosystem = Object.fromEntries(ecosystemPaths.map(path => [path.slice(1), path]));
     if (hostname === LAUNCHPAD_HOST || hostname === BRIDGE_HOST || (hostname === SITE_HOST && useSubdomains)) {
         return {
+            ...Object.fromEntries(ecosystemPaths.map(path => [path.slice(1), `https://${SITE_HOST}${path}`])),
             home: `https://${SITE_HOST}/`,
             launchpad: `https://${LAUNCHPAD_HOST}/`,
             bridge: `https://${BRIDGE_HOST}/`,
             explorer: `https://${EXPLORER_HOST}/explorer`,
         };
     }
-    return { home: '/', launchpad: '/board', bridge: '/bridge', explorer: '/explorer' };
+    return { ...ecosystem, home: '/', launchpad: '/board', bridge: '/bridge', explorer: '/explorer' };
 }

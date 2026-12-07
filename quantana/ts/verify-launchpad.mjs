@@ -6,7 +6,8 @@ import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from '@sol
 import { getAccount, getAssociatedTokenAddressSync, getMint, NATIVE_MINT_2022, TOKEN_2022_PROGRAM_ID } from '@solana/spl-token';
 import { Rpc, Wallet } from './dist/sdk.js';
 import { CAP, QTA, connect, loadWallet, reserveAt } from './launchpad.mjs';
-import { MIGRATION_QUOTE } from './launchpad-client.mjs';
+import { INCINERATOR, MIGRATION_QUOTE } from './launchpad-client.mjs';
+import { recentTrades } from './web/trade-history.mjs';
 
 const [state, cluster] = process.argv.slice(2);
 const app = await connect();
@@ -17,6 +18,7 @@ const report = { config: app.config, transactions: {}, checks: [] };
 const { transactions, checks } = report;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const admin = new PublicKey(app.config.admin);
+const validatorRewards = app.config.validatorRewards ? new PublicKey(app.config.validatorRewards) : null;
 const walletPath = join(state, 'demo-wallet.json');
 let wallet;
 try {
@@ -47,6 +49,7 @@ const { pool, lpMint, baseVault, quoteVault } = app.poolAddresses(mint);
 const holding = getAssociatedTokenAddressSync(mint, user, true);
 const quoteHolding = getAssociatedTokenAddressSync(NATIVE_MINT_2022, user, true, TOKEN_2022_PROGRAM_ID);
 const treasuryBefore = BigInt(await chain.getBalance(admin));
+const validatorBefore = validatorRewards && BigInt(await chain.getBalance(validatorRewards));
 
 // A valid legacy Ed25519 wallet must fail the same application instruction.
 const deployer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(await readFile(join(state, 'deployer-keypair.json'), 'utf8'))));
@@ -59,6 +62,13 @@ const { value: rejected } = await rpc.request('simulateTransaction', [classic.se
 }]);
 assert.ok(rejected.err && rejected.logs.some(line => line.includes('FalconRequired')), JSON.stringify(rejected));
 checks.push('ed25519-rejected-by-launchpad');
+
+if (validatorRewards) {
+    const invalid = app.launchIx(user, nonce).instruction;
+    invalid.keys[invalid.keys.length - 1] = { ...invalid.keys.at(-1), pubkey: admin };
+    await assert.rejects(app.send(wallet, [invalid]), /InvalidFeeAccounts/);
+    checks.push('substituted-validator-funding-account-rejected');
+}
 
 transactions.launch = await app.send(wallet, [launch.instruction]);
 assert.equal((await app.status(curve)).migrationTargetAtoms, target.toString());
@@ -92,16 +102,16 @@ assert.equal((await app.status(curve)).pool, pool.toBase58());
 assert.equal((await getAccount(chain, baseVault)).amount, CAP / 2n);
 assert.equal((await getAccount(chain, quoteVault, 'confirmed', TOKEN_2022_PROGRAM_ID)).amount, target);
 assert.equal((await getMint(chain, lpMint)).supply, 0n);
-assert.equal(BigInt(await chain.getBalance(admin)) - treasuryBefore, 5n * QTA);
+assert.equal(BigInt(await chain.getBalance(admin)) - treasuryBefore, validatorRewards ? 0n : 5n * QTA);
 await assert.rejects(app.send(wallet, app.migrateIxs(user, curve)), /NotGraduating/);
 await assert.rejects(app.send(wallet, app.tradeIxs(user, curve, 'sell', 1n, 0n)), /CurveClosed/);
 checks.push('atomic-raydium-migration-lp-burn-no-repeat-and-one-qta-per-action');
 
 await pause(2200);
-transactions.swapBuy = await app.send(wallet, app.swapIxs(user, mint, 'buy', target / 40n, 10_000_000n));
+transactions.swapBuy = await app.send(wallet, app.swapIxs(user, mint, 'buy', target / 40n, 10_000_000n, curve));
 const afterBuy = (await getAccount(chain, holding)).amount;
 assert.ok(afterBuy >= CAP + 10_000_000n);
-transactions.swapSell = await app.send(wallet, app.swapIxs(user, mint, 'sell', 10_000_000n, target / 100n));
+transactions.swapSell = await app.send(wallet, app.swapIxs(user, mint, 'sell', 10_000_000n, target / 100n, curve));
 assert.equal((await getAccount(chain, holding)).amount, afterBuy - 10_000_000n);
 assert.ok((await getAccount(chain, quoteHolding, 'confirmed', TOKEN_2022_PROGRAM_ID)).amount >= target / 100n);
 checks.push('raydium-wrapped-qta-swaps-both-directions');
@@ -118,6 +128,28 @@ checks.push('unwrap-to-native-qta');
 
 const allSignatures = Object.values(transactions);
 for (const signature of allSignatures) await rpc.confirm(signature, 'finalized');
+if (validatorRewards) {
+    const feeBearing = ['launch', 'buy', 'sell', 'fill', 'migrate', 'swapBuy', 'swapSell'];
+    const halfFee = QTA / 2n;
+    for (const name of feeBearing) {
+        const tx = await rpc.request('getTransaction', [transactions[name], {
+            encoding: 'json', commitment: 'finalized', maxSupportedTransactionVersion: 1,
+        }]);
+        for (const recipient of [INCINERATOR, validatorRewards.toBase58()]) {
+            const index = tx.transaction.message.accountKeys.indexOf(recipient);
+            assert(index >= 0);
+            assert.equal(BigInt(tx.meta.postBalances[index]) - BigInt(tx.meta.preBalances[index]), halfFee);
+        }
+    }
+    const distributed = BigInt(feeBearing.length) * halfFee;
+    assert.equal(BigInt(await chain.getBalance(validatorRewards, 'finalized')) - validatorBefore, distributed);
+    assert.equal(await chain.getBalance(new PublicKey(INCINERATOR), 'finalized'), 0);
+    const history = await recentTrades(app, await app.status(curve));
+    assert(history.some(trade => trade.signature === transactions.swapBuy && trade.side === 'buy'));
+    assert(history.some(trade => trade.signature === transactions.swapSell && trade.side === 'sell'));
+    report.appFees = { burnedAtoms: distributed.toString(), validatorFundingAtoms: distributed.toString() };
+    checks.push('native-incineration-and-validator-funding', 'dex-swap-history');
+}
 const peers = (process.env.QTA_LAUNCHPAD_PEERS ?? `${rpc.url},http://127.0.0.1:28901,http://127.0.0.1:28903`).split(',');
 report.validators = await Promise.all(peers.map(async url => {
     if (!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(url)) throw new Error('Expected loopback peer');

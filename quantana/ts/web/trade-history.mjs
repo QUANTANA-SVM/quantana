@@ -10,6 +10,7 @@ const sideByInstruction = new Map([
     [discriminator('sell').toString('hex'), 'sell'],
     [discriminator('swap_base_input').toString('hex'), 'swap'],
     [discriminator('swap_base_output').toString('hex'), 'swap'],
+    [discriminator('dex_swap').toString('hex'), 'swap'],
 ]);
 
 function tokenDelta(meta, index, mint) {
@@ -34,12 +35,13 @@ function readTrade(result, signature, market, venues) {
     const accounts = [...message.accountKeys, ...(meta.loadedAddresses?.writable ?? []), ...(meta.loadedAddresses?.readonly ?? [])];
     const matches = [];
     for (const instruction of message.instructions) {
-        const venue = venues.find(item => accounts[instruction.programIdIndex] === item.program &&
-            accounts[instruction.accounts[item.accountPosition]] === item.address);
-        if (!venue || !instruction.data) continue;
+        if (!instruction.data) continue;
         const opcode = Buffer.from(base58.encode(instruction.data).subarray(0, 8)).toString('hex');
         const direction = sideByInstruction.get(opcode);
-        if (direction && (venue.isPool === (direction === 'swap'))) matches.push({ venue, direction, instruction });
+        if (!direction) continue;
+        const venue = venues.find(item => item.isPool === (direction === 'swap') &&
+            accounts[instruction.programIdIndex] === item.program && accounts[instruction.accounts[item.accountPosition]] === item.address);
+        if (venue) matches.push({ venue, direction, instruction });
     }
     // Reserve deltas price a trade only when no other instruction touches either reserve.
     if (matches.length !== 1) return null;
@@ -74,9 +76,10 @@ export async function recentTrades(app, market) {
             program: app.config.raydium, accountPosition: 3, address: market.pool,
             baseVault: pool.baseVault.toBase58(), quoteVault: pool.quoteVault.toBase58(), isPool: true,
         });
+        venues.push({ ...venues.at(-1), program: app.config.launchpad, accountPosition: 2, address: market.curve });
     }
     const commitment = 'confirmed';
-    const lists = await Promise.all(venues.map(({ address }) =>
+    const lists = await Promise.all([...new Set(venues.map(venue => venue.address))].map(address =>
         app.rpc.request('getSignaturesForAddress', [address, { limit: LOOKBACK, commitment }])));
     const signatures = new Set(lists.flat().filter(row => !row.err).map(row => row.signature));
     const rows = await Promise.all([...signatures].map(async signature => {

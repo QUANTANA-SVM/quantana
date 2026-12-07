@@ -43,3 +43,11 @@ A full fill on a fresh curve buys 1,000 tokens with `1000000000` SPL atoms and a
 - The demo Raydium pool configuration charges **0.30%** on the swap input and zero for pool creation. The zero creation fee accommodates the demo's Token-2022 native quote asset.
 - Launchpad instructions require a top-level Falcon signer. Raydium uses standard SVM signer semantics, while the Quantana client signs its swaps with Falcon. The original loader deployment path uses a test Ed25519 key. Falcon protects the subsequent upgrade authority.
 - Coin metadata is creator-signed and stored by the web backend. Mint state, curve accounting, trades, and pool balances are read from the ledger. [Web app behavior](WEB.md#coin-details-and-trading)
+
+## Native app fee split
+
+On a fresh isolated deployment, set `QTA_VALIDATOR_REWARDS` to a dedicated Falcon wallet address before running `quantana/demos/launchpad.sh deploy`. This builds the `fee-split` variant and writes the matching public recipient into the client configuration. The program sends 0.5 QUANTANA of the 1 QUANTANA app fee to the native incinerator and 0.5 QUANTANA to the configured validator funding account. This account holds operations funds for the validator operator. The Agave Bank removes incinerator funds from capitalization when the block freezes.
+
+The split applies to launch, curve buys and sells, migration and swaps routed through the Quantana DEX. The on-chain swap instruction checks the graduated pool and calls the fixed Raydium program. The fee and swap execute atomically. Direct calls into Raydium follow its own pool fee rules. The network base fee and the Raydium liquidity fee are additional and remain separately visible in review.
+
+The verification runner checks all seven successful app fees, confirms incineration and the validator funding balance, rejects a substituted fee account, and checks trade history for both DEX directions. Enable the split on an existing network after verifying the program upgrade and matching client config.

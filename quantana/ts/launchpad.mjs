@@ -43,7 +43,7 @@ async function run([command, ...args]) {
         if (!['buy', 'sell'].includes(args[2])) throw new Error('Expected buy or sell');
         const { mint, pool } = await app.status(curve);
         if (!pool) throw new Error('Curve has not graduated');
-        return { signature: await app.send(wallet, app.swapIxs(user, key(mint), args[2], BigInt(args[3]), BigInt(args[4]))) };
+        return { signature: await app.send(wallet, app.swapIxs(user, key(mint), args[2], BigInt(args[3]), BigInt(args[4]), curve)) };
     }
     return { signature: await app.send(wallet, app.tradeIxs(user, curve, command, BigInt(args[2]), BigInt(args[3]))) };
 }

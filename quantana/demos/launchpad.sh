@@ -57,7 +57,11 @@ if git -C "$source" apply --check "$patch" 2>/dev/null; then
 else
     git -C "$source" apply --reverse --check "$patch"
 fi
-cargo-build-sbf --arch v3 --manifest-path "$program/Cargo.toml" --sbf-out-dir "$state" -- --locked
+if [ -n "${QTA_VALIDATOR_REWARDS:-}" ]; then
+    cargo-build-sbf --arch v3 --manifest-path "$program/Cargo.toml" --sbf-out-dir "$state" -- --locked --features fee-split
+else
+    cargo-build-sbf --arch v3 --manifest-path "$program/Cargo.toml" --sbf-out-dir "$state" -- --locked
+fi
 cargo-build-sbf --arch v3 --manifest-path "$source/programs/cp-swap/Cargo.toml" --sbf-out-dir "$state" -- --locked --features localnet
 
 fund_to() {

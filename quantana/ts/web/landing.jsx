@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, ArrowUpRight, Copy } from 'lucide-react';
 import { createHeroLight } from './hero-light.mjs';
 import { mountProtocolScene } from './protocol-scene.mjs';
 import specimenImage from './landing-art/falcon-specimen.webp';
+import { Ecosystem } from './ecosystem.jsx';
 
 const integers = new Intl.NumberFormat('en-US');
 const decimals = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -241,7 +242,7 @@ function ProtocolFeatures() {
     </div>;
 }
 
-export function NetworkLanding({ follow, links }) {
+export function NetworkLanding({ follow, links, validatorRewards }) {
     const { explorer } = links;
     const { snapshot, status } = useNetwork();
     const [copied, setCopied] = useState(false);
@@ -252,7 +253,7 @@ export function NetworkLanding({ follow, links }) {
         if (status === 'loading') return;
         const anchor = initialAnchor.current;
         initialAnchor.current = '';
-        if (anchor === window.location.hash && (anchor === '#protocol' || anchor === '#network')) {
+        if (anchor === window.location.hash && ['#protocol', '#network', '#ecosystem'].includes(anchor)) {
             content.current?.querySelector(anchor)?.scrollIntoView();
         }
     }, [status]);
@@ -310,6 +311,7 @@ export function NetworkLanding({ follow, links }) {
                     }}><Copy size={14}/></button>}{copied && <span role="status">Copied</span>}</dd></div>
                 </dl>
             </section>
+            <Ecosystem links={links} follow={follow} supplyAtoms={snapshot?.supplyAtoms} validatorRewards={validatorRewards}/>
             <footer className="network-footer"><a href={links.home} onClick={follow}>Quantana</a><p className="mono">Quantana Mainnet</p><a href={links.bridge} onClick={follow}>Bridge <ArrowRight size={14}/></a></footer>
         </div>
     </>;

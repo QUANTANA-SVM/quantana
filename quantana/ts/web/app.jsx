@@ -8,6 +8,7 @@ import { authorize, faucetScope, labelScope } from './proofs.mjs';
 import { Board, identity, stage, TokenMark } from './board.jsx';
 import { Bridge } from './bridge.jsx';
 import { NetworkLanding } from './landing.jsx';
+import { DexPage, FaucetPage, WalletPage } from './ecosystem.jsx';
 import quantanaLogo from './quantana-logo.webp';
 import { LAUNCHPAD_HOST, readRoute, siteLinks } from './site-routes.mjs';
 import { DESCRIPTION_LIMIT } from './coin-media.mjs';
@@ -226,7 +227,7 @@ function RecentTrades({ history, symbol }) {
     </section>;
 }
 
-function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, close, perform, refresh, continueToSend }) {
+function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, close, claim, continueToSend }) {
     const [mode, setMode] = useState(storedVault() ? 'unlock' : 'create');
     const [replaceAddress, setReplaceAddress] = useState(null);
     const [selectedAddress, setSelectedAddress] = useState(null);
@@ -277,11 +278,9 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
                 {config.faucet && <button className="primary" disabled={busy || Boolean(claimStatus)} onClick={async () => {
                     setBusy(true); setError('');
                     try {
-                        const result = await api('/api/faucet', authorize(wallet, faucetScope(config.genesis, wallet.address)));
+                        const result = await claim(wallet);
                         const message = result.alreadyClaimed ? 'QUANTANA already claimed' : 'QUANTANA received';
                         setClaimStatus(message);
-                        perform(result.signature, message);
-                        refresh();
                     }
                     catch (err) { setError(prettyError(err)); } finally { setBusy(false); }
                 }}>{claimStatus ? 'QUANTANA claimed' : `Get ${format(BigInt(config.drip))} QUANTANA`}</button>}
@@ -465,8 +464,8 @@ function App() {
     const refreshVersion = useRef(0);
     const submitting = useRef(false);
 
-    const active = route.create || route.bridge ? null : route.market;
-    const market = markets.find(item => item.curve === active);
+    const active = route.create || route.bridge || route.wallet || route.faucet ? null : route.market;
+    const market = markets.find(item => item.curve === active && (!route.dex || item.pool));
     const snapshot = wallet && walletSnapshot?.wallet === wallet.address ? walletSnapshot : null;
     const balanceReady = Boolean(snapshot && (!market || snapshot.mint === market.mint));
     const balances = snapshot ? { ...snapshot.balances, tokens: balanceReady ? snapshot.balances.tokens : 0n } : emptyBalances;
@@ -478,8 +477,9 @@ function App() {
     const migrationReserve = BigInt(market?.migrationTargetAtoms ?? LEGACY_MIGRATION_QUOTE);
     const percent = Number(sold * 1000n / CAP) / 10;
     const quote = quoteFor(market, pool, side, input, migrationReserve);
+    const dexFee = config?.validatorRewards ? fee : 0n;
     const nativeRequired = quote && !quote.error ? market.pool
-        ? side === 'buy' ? quote.pay : 0n
+        ? dexFee + (side === 'buy' ? quote.pay : 0n)
         : fee + (side === 'buy' ? quote.limit : 0n) : 0n;
     const holdingError = wallet && balanceReady && side === 'sell' && quote?.amount > balances.tokens
         ? `Your wallet holds only ${exact(balances.tokens, TOK)} ${label.symbol}.` : '';
@@ -629,6 +629,29 @@ function App() {
         setMessage({ signature, title });
     }
 
+    async function claimFaucet(targetWallet) {
+        const result = await api('/api/faucet', authorize(targetWallet, faucetScope(config.genesis, targetWallet.address)));
+        done(result.signature, result.alreadyClaimed ? 'QUANTANA already claimed' : 'QUANTANA received');
+        refreshWalletData();
+        return result;
+    }
+
+    function openWallet() {
+        if (restoringWallet || !config) return;
+        setWalletNext(null);
+        setModal('wallet');
+    }
+
+    function openSend() {
+        if (requireWallet('send')) { setWarning(''); setModal('send'); }
+    }
+
+    function openUnwrap() {
+        if (pendingReview) { showPending(); return; }
+        if (!requireWallet()) return;
+        setReview({ title: 'Unwrap to native QUANTANA', rows: [['Amount', `${exact(balances.wrapped)} wQUANTANA`]], instructions: [app.unwrapIx(key(wallet.address))] });
+    }
+
     function requireWallet(next = null) {
         if (restoringWallet) return false;
         if (!wallet) { setWalletNext(next); setModal('wallet'); return false; }
@@ -659,14 +682,16 @@ function App() {
         if (!requireWallet() || !quote || tradeError || !market || !balanceReady) return;
         const { amount, limit } = quote;
         const user = key(wallet.address);
-        const instructions = market.pool ? app.swapIxs(user, key(market.mint), side, amount, limit) : app.tradeIxs(user, key(market.curve), side, amount, limit);
+        const curve = key(market.curve);
+        const instructions = market.pool ? app.swapIxs(user, key(market.mint), side, amount, limit, curve) : app.tradeIxs(user, curve, side, amount, limit);
         const inName = side === 'buy' ? 'QUANTANA' : label.symbol;
         const outName = receiveUnit;
         setReview({ title: side === 'buy' ? 'Review purchase' : 'Review sale', instructions,
             rows: [['Market', display], ['You pay', `${exact(quote.pay, quote.inputUnit)} ${inName}`],
                 ['Estimated receive', `${exact(quote.get, quote.outputUnit)} ${outName}`],
                 [side === 'buy' && !market.pool ? 'Maximum price' : 'Minimum received', `${exact(quote.limit, side === 'buy' && !market.pool ? QTA : quote.outputUnit)} ${side === 'buy' && !market.pool ? 'QUANTANA' : outName}`],
-                ...(market.pool ? [['Pool fee', `${exact(quote.fee, quote.inputUnit)} ${inName}`]]
+                ...(market.pool ? [['Pool fee', `${exact(quote.fee, quote.inputUnit)} ${inName}`],
+                    ...(dexFee ? [['DEX fee', `${exact(dexFee)} QUANTANA`]] : [])]
                     : [['Launchpad fee', '1 QUANTANA'],
                     [side === 'buy' ? 'Maximum total before network fees' : 'Estimated after launchpad fee',
                         `${side === 'buy' ? exact(quote.limit + fee) : signedAmount(quote.get - fee)} QUANTANA`]])] });
@@ -769,31 +794,37 @@ function App() {
             <nav aria-label="Main navigation">
                 <a aria-current={route.home ? 'page' : undefined} href={links.home} onClick={follow}>Network</a>
                 <a href={links.explorer}>Explorer</a>
-                <a aria-current={!route.home && !route.bridge ? 'page' : undefined} href={links.launchpad} onClick={follow}>Launchpad</a>
+                <a aria-current={!route.home && !route.bridge && !route.wallet && !route.faucet && !route.dex ? 'page' : undefined} href={links.launchpad} onClick={follow}>Launchpad</a>
+                <a aria-current={route.dex ? 'page' : undefined} href={links.dex} onClick={follow}>DEX</a>
                 <a aria-current={route.bridge ? 'page' : undefined} href={links.bridge} onClick={follow}>Bridge</a>
                 {route.home && <a className="x-link" href="https://x.com/quantanatech?s=11" target="_blank" rel="noopener noreferrer" aria-label="Quantana on X">
                     <svg width="18" height="18" viewBox="0 0 1200 1227" aria-hidden="true">
                         <path fill="white" d="M714.163 519.284L1160.89 0H1055.03L667.137 450.887L357.328 0H0L468.492 681.821L0 1226.37H105.866L515.491 750.218L842.672 1226.37H1200L714.137 519.284H714.163ZM569.165 687.828L521.697 619.934L144.011 79.6944H306.615L611.412 515.685L658.88 583.579L1055.08 1150.3H892.476L569.165 687.854V687.828Z"/>
                     </svg>
                 </a>}
-                <button type="button" aria-label="Send QUANTANA" onClick={() => { if (requireWallet('send')) { setWarning(''); setModal('send'); } }}>Send</button>
+                <button type="button" aria-label="Send QUANTANA" onClick={openSend}>Send</button>
             </nav>
-            <div className="top-actions"><button type="button" className="wallet-button" disabled={!config || restoringWallet} onClick={() => { setWalletNext(null); setModal('wallet'); }}><WalletIcon size={15}/>{walletTitle}</button></div>
+            <div className="top-actions"><button type="button" className="wallet-button" disabled={!config || restoringWallet} onClick={openWallet}><WalletIcon size={15}/>{walletTitle}</button></div>
         </div></header>
         <main className={route.home ? 'network-page' : 'wrap'}>
-            {route.home && <NetworkLanding links={links} follow={follow}/>}
+            {route.home && <NetworkLanding links={links} follow={follow} validatorRewards={config?.validatorRewards}/>}
             {!route.home && <>
             {connectionError && <p className="alert-bar" role="status">{connectionError}</p>}
             {pendingReview && !review && <div className="alert-bar" role="status"><span>Transaction awaiting confirmation</span>
                 <button type="button" className="text-button" onClick={showPending}>Check pending transaction</button></div>}
             {warning && !modal && !route.create && <div className="alert-bar" role="alert">{warning}<button className="icon-btn" aria-label="Dismiss message" onClick={() => setWarning('')}><X size={16}/></button></div>}
-            {route.bridge ? config ? <Bridge app={app} api={api} atoms={atoms} balance={balances.native} genesis={config.genesis} wallet={wallet}
+            {route.wallet ? <WalletPage wallet={wallet} balanceReady={balanceReady} balance={format(balances.native)} wrapped={balances.wrapped}
+                links={links} follow={follow} openWallet={openWallet} send={openSend} unwrap={openUnwrap}/>
+                : route.faucet ? <FaucetPage config={config} wallet={wallet} openWallet={openWallet} claim={claimFaucet}
+                    explorer={links.explorer} drip={config ? format(BigInt(config.drip)) : null}/>
+                : route.bridge ? config ? <Bridge app={app} api={api} atoms={atoms} balance={balances.native} genesis={config.genesis} wallet={wallet}
                 openWallet={() => requireWallet()} refreshWallet={refreshWalletData} prettyError={prettyError}/>
                 : <div className="empty"><h1>Bridge</h1><p>Connecting to Quantana…</p></div>
                 : route.create ? <LaunchCoinForm key={pendingLaunch?.address ?? 'new'} board={localBoard} back={follow} busy={busy} ready={Boolean(app)} pending={pendingLaunch} warning={warning} submit={createMarket}/>
+                : !active && route.dex ? <DexPage markets={markets} ready={ready} links={links} follow={follow}/>
                 : !active ? <Board coins={markets} open={setMarket} ready={ready} create={follow} controls={boardControls} onControls={setBoardControls}/>
                 : <>
-            <div className="coin-breadcrumb"><a className="bracket" href={localBoard} onClick={follow}>Go back</a>{market && <span>{display}</span>}</div>
+            <div className="coin-breadcrumb"><a className="bracket" href={route.dex ? links.dex : localBoard} onClick={follow}>{route.dex ? 'All pools' : 'Go back'}</a>{market && <span>{display}</span>}</div>
             {market ? <div className="desk">
                 <section className="panel market-panel" aria-label="Selected coin">
                     <div className="market-head">
@@ -845,10 +876,7 @@ function App() {
                                 ['Launchpad fee', '1 QUANTANA'], ['Account rent budget', `${exact(MIGRATION_RENT_BUDGET)} QUANTANA`]], instructions: app.migrateIxs(key(wallet.address), key(market.curve)) });
                         }}>Migrate to Raydium <ArrowUpRight size={17}/></button> : <button className={`primary order-submit ${side === 'sell' ? 'sell' : ''}`} type={wallet ? 'submit' : 'button'} disabled={busy || Boolean(wallet && (!quote || tradeError || !balanceReady))} onClick={wallet ? undefined : () => requireWallet()}>{wallet ? 'Review trade' : walletTitle}<ArrowRight size={17}/></button>}
                     </form>
-                    {wallet && balances.wrapped > 0n ? <button className="text-button unwrap" onClick={() => {
-                        if (pendingReview) { showPending(); return; }
-                        setReview({ title: 'Unwrap to native QUANTANA', rows: [['Amount', `${exact(balances.wrapped)} wQUANTANA`]], instructions: [app.unwrapIx(key(wallet.address))] });
-                    }}>Unwrap {format(balances.wrapped)} wQUANTANA <ArrowUpRight size={14}/></button> : <div className="signer-note"><ShieldCheck size={15}/> Falcon‑512 · signed in the browser</div>}
+                    {wallet && balances.wrapped > 0n ? <button className="text-button unwrap" onClick={openUnwrap}>Unwrap {format(balances.wrapped)} wQUANTANA <ArrowUpRight size={14}/></button> : <div className="signer-note"><ShieldCheck size={15}/> Falcon‑512 · signed in the browser</div>}
                 </section>
                 <section className="panel coin-info" aria-label="Coin information">
                     <div className="coin-info-banner"><TokenMark market={market} size="info-mark"/><div><h2>{label.name}</h2><p className="mono">{label.symbol}</p><p className="card-creator" title={market.creator}>Created by {short(market.creator)}</p></div></div>
@@ -870,7 +898,7 @@ function App() {
                 setWallet(next);
                 if (!next) setReview(null);
                 if (next && !created && walletNext === 'send') { setModal('send'); setWalletNext(null); }
-            }} close={() => { setModal(null); setWalletNext(null); }} perform={done} refresh={refreshWalletData}
+            }} close={() => { setModal(null); setWalletNext(null); }} claim={claimFaucet}
             continueToSend={walletNext === 'send' ? () => { setWalletNext(null); setModal('send'); } : null}/>}
         {modal === 'send' && <Modal title="Send QUANTANA" close={() => { setModal(null); setWarning(''); }}>
             <form className="modal-form" onSubmit={transfer}>

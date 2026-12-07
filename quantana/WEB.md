@@ -4,6 +4,8 @@ The web app combines the [network overview](https://quantana.technology/), [Laun
 
 The coin board retains the featured-coin and card-grid flow adapted from the MIT-licensed [2024 Pump-style frontend](https://github.com/bharathbabu3017/pump-fun-clone-evm/tree/eb2684db482d28bb9b5d865f316fb6234e642655/frontend). [Upstream MIT notice](ts/web/BOARD-LICENSE)
 
+The [Ecosystem section](https://quantana.technology/#ecosystem) links the [Wallet](https://quantana.technology/wallet), [Faucet](https://quantana.technology/faucet), and [DEX](https://quantana.technology/dex) pages. All three use the same origin-scoped Falcon wallet. The DEX lists graduated pools from the live ledger and opens their existing quote and trade forms. The landing shows finalized native supply and the operating fee policy.
+
 ## Run locally
 
 Deploy the [Launchpad and Raydium](LAUNCHPAD.md#deploy-and-verify) first. Then run the following from the repository root, using Node.js 22.18 or later.

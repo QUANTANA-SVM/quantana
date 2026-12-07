@@ -2,7 +2,7 @@ use anchor_lang::{
     prelude::*,
     solana_program::{
         instruction::{get_stack_height, AccountMeta, Instruction, TRANSACTION_LEVEL_STACK_HEIGHT},
-        program::invoke_signed,
+        program::{invoke, invoke_signed},
     },
     system_program::{self, Transfer},
 };
@@ -33,6 +33,14 @@ const MIGRATION_QUOTE: u64 = 100_000_000_000_000;
 const LEGACY_CURVE_SPACE: usize = 8 + Curve::INIT_SPACE;
 const CURVE_SPACE: usize = LEGACY_CURVE_SPACE + size_of::<u64>();
 const ACTION_FEE: u64 = 1_000_000_000;
+#[cfg(feature = "fee-split")]
+const BURN_FEE: u64 = ACTION_FEE / 2;
+#[cfg(feature = "fee-split")]
+const VALIDATOR_FEE: u64 = ACTION_FEE.div_ceil(2);
+#[cfg(feature = "fee-split")]
+const INCINERATOR: Pubkey = pubkey!("1nc1nerator11111111111111111111111111111111");
+#[cfg(feature = "fee-split")]
+const VALIDATOR_REWARDS: Pubkey = Pubkey::from_str_const(env!("QTA_VALIDATOR_REWARDS"));
 const MIGRATION_RENT_BUDGET: u64 = 100_000_000;
 const AMM_INITIALIZE: [u8; 8] = [175, 175, 109, 31, 13, 152, 155, 237];
 
@@ -40,11 +48,16 @@ const AMM_INITIALIZE: [u8; 8] = [175, 175, 109, 31, 13, 152, 155, 237];
 pub mod quantana_launchpad {
     use super::*;
 
-    pub fn launch(ctx: Context<Launch>, nonce: u64) -> Result<()> {
+    pub fn launch<'info>(ctx: Context<'info, Launch<'info>>, nonce: u64) -> Result<()> {
         let accounts = ctx.accounts;
         let user = accounts.user.to_account_info();
         let system = accounts.system_program.key();
-        charge_fee(system, user.clone(), accounts.treasury.to_account_info())?;
+        charge_fee(
+            system,
+            user.clone(),
+            accounts.treasury.to_account_info(),
+            ctx.remaining_accounts,
+        )?;
         move_qta(
             system,
             user,
@@ -92,7 +105,11 @@ pub mod quantana_launchpad {
         )
     }
 
-    pub fn buy(ctx: Context<Trade>, amount: u64, max_quote: u64) -> Result<()> {
+    pub fn buy<'info>(
+        ctx: Context<'info, Trade<'info>>,
+        amount: u64,
+        max_quote: u64,
+    ) -> Result<()> {
         let accounts = ctx.accounts;
         ensure_trading(&accounts.curve, amount)?;
         let sold = accounts
@@ -108,6 +125,7 @@ pub mod quantana_launchpad {
             accounts.system_program.key(),
             accounts.user.to_account_info(),
             accounts.treasury.to_account_info(),
+            ctx.remaining_accounts,
         )?;
         move_qta(
             accounts.system_program.key(),
@@ -137,7 +155,11 @@ pub mod quantana_launchpad {
         Ok(())
     }
 
-    pub fn sell(ctx: Context<Trade>, amount: u64, min_quote: u64) -> Result<()> {
+    pub fn sell<'info>(
+        ctx: Context<'info, Trade<'info>>,
+        amount: u64,
+        min_quote: u64,
+    ) -> Result<()> {
         let accounts = ctx.accounts;
         ensure_trading(&accounts.curve, amount)?;
         let sold = accounts
@@ -152,6 +174,7 @@ pub mod quantana_launchpad {
             accounts.system_program.key(),
             accounts.user.to_account_info(),
             accounts.treasury.to_account_info(),
+            ctx.remaining_accounts,
         )?;
         token::transfer_checked(
             CpiContext::new(
@@ -180,7 +203,7 @@ pub mod quantana_launchpad {
         Ok(())
     }
 
-    pub fn migrate(ctx: Context<Migrate>) -> Result<()> {
+    pub fn migrate<'info>(ctx: Context<'info, Migrate<'info>>) -> Result<()> {
         let accounts = ctx.accounts;
         require!(
             accounts.curve.sold == SELL_LIMIT && accounts.curve.pool == Pubkey::default(),
@@ -198,6 +221,7 @@ pub mod quantana_launchpad {
             system,
             accounts.user.to_account_info(),
             accounts.treasury.to_account_info(),
+            ctx.remaining_accounts,
         )?;
         move_qta(
             system,
@@ -246,6 +270,58 @@ pub mod quantana_launchpad {
             &[vault_seeds],
         )
     }
+
+    pub fn dex_swap<'info>(
+        ctx: Context<'info, DexSwap<'info>>,
+        amount: u64,
+        minimum: u64,
+    ) -> Result<()> {
+        let accounts = ctx.accounts;
+        let (raydium_accounts, destinations) = ctx
+            .remaining_accounts
+            .split_at_checked(12)
+            .ok_or(LaunchError::InvalidFeeAccounts)?;
+        require_keys_eq!(
+            accounts.curve.pool,
+            raydium_accounts[2].key(),
+            LaunchError::InvalidPool
+        );
+        require!(
+            accounts.curve.pool != Pubkey::default(),
+            LaunchError::InvalidPool
+        );
+        charge_fee(
+            accounts.system_program.key(),
+            accounts.user.to_account_info(),
+            accounts.treasury.to_account_info(),
+            destinations,
+        )?;
+
+        let user = accounts.user.to_account_info();
+        let mut keys = vec![AccountMeta::new_readonly(user.key(), true)];
+        keys.extend(raydium_accounts.iter().map(|account| {
+            if account.is_writable {
+                AccountMeta::new(account.key(), false)
+            } else {
+                AccountMeta::new_readonly(account.key(), false)
+            }
+        }));
+        let mut infos = vec![user];
+        infos.extend_from_slice(raydium_accounts);
+        infos.push(accounts.raydium.to_account_info());
+        let mut data = vec![143, 190, 90, 218, 196, 30, 51, 222];
+        data.extend_from_slice(&amount.to_le_bytes());
+        data.extend_from_slice(&minimum.to_le_bytes());
+        invoke(
+            &Instruction {
+                program_id: RAYDIUM,
+                accounts: keys,
+                data,
+            },
+            &infos,
+        )?;
+        Ok(())
+    }
 }
 
 fn require_falcon(user: Pubkey) -> bool {
@@ -270,8 +346,32 @@ fn charge_fee<'info>(
     system: Pubkey,
     user: AccountInfo<'info>,
     treasury: AccountInfo<'info>,
+    destinations: &[AccountInfo<'info>],
 ) -> Result<()> {
-    move_qta(system, user, treasury, ACTION_FEE, &[])
+    #[cfg(not(feature = "fee-split"))]
+    {
+        let _ = destinations;
+        move_qta(system, user, treasury, ACTION_FEE, &[])
+    }
+    #[cfg(feature = "fee-split")]
+    {
+        let _ = treasury;
+        let [burn, validators] = destinations else {
+            return err!(LaunchError::InvalidFeeAccounts);
+        };
+        require_keys_eq!(burn.key(), INCINERATOR, LaunchError::InvalidFeeAccounts);
+        require_keys_eq!(
+            validators.key(),
+            VALIDATOR_REWARDS,
+            LaunchError::InvalidFeeAccounts
+        );
+        require!(
+            burn.key() != validators.key() && validators.key() != user.key(),
+            LaunchError::InvalidFeeAccounts
+        );
+        move_qta(system, user.clone(), burn.clone(), BURN_FEE, &[])?;
+        move_qta(system, user, validators.clone(), VALIDATOR_FEE, &[])
+    }
 }
 
 fn ensure_trading(curve: &Curve, amount: u64) -> Result<()> {
@@ -488,6 +588,19 @@ pub struct Curve {
     pub pool: Pubkey,
 }
 
+#[derive(Accounts)]
+pub struct DexSwap<'info> {
+    #[account(mut, constraint = require_falcon(user.key()) @ LaunchError::FalconRequired)]
+    pub user: Signer<'info>,
+    #[account(mut, address = TREASURY)]
+    pub treasury: SystemAccount<'info>,
+    pub curve: Box<Account<'info, Curve>>,
+    /// CHECK: The fixed Raydium program validates the pool and all token accounts in the CPI.
+    #[account(address = RAYDIUM, executable)]
+    pub raydium: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
 #[error_code]
 pub enum LaunchError {
     #[msg("A top-level Quantana Falcon signer is required")]
@@ -504,4 +617,8 @@ pub enum LaunchError {
     Arithmetic,
     #[msg("Invalid bonding curve pricing terms")]
     InvalidCurveTerms,
+    #[msg("Invalid native fee recipients or missing swap accounts")]
+    InvalidFeeAccounts,
+    #[msg("The supplied pool is not the graduated pool for this curve")]
+    InvalidPool,
 }
