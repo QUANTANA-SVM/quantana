@@ -38,15 +38,24 @@ function CoinLink({ coin, className, children, open }) {
     }}>{children}</a>;
 }
 
-export function Board({ coins, open, create, ready, controls, onControls }) {
+export function Board({ coins, open, create, ready, controls, onControls, watchlist, wallet, openWallet, walletReady }) {
     const { search, filter, sort } = controls;
     const leader = coins.filter(coin => !coin.pool).sort((a, b) => Number(raised(b) - raised(a)) || a.mint.localeCompare(b.mint))[0];
     const needle = search.trim().toLowerCase();
     const visible = coins.filter(coin => {
         const { name, symbol } = identity(coin);
-        return `${name} ${symbol} ${coin.mint}`.toLowerCase().includes(needle) &&
-            (filter === 'all' || (filter === 'pool' ? coin.pool : !coin.pool));
+        if (!`${name} ${symbol} ${coin.mint}`.toLowerCase().includes(needle)) return false;
+        switch (filter) {
+            case 'curve': return !coin.pool;
+            case 'pool': return Boolean(coin.pool);
+            case 'watched': return watchlist.includes(coin.mint);
+            case 'mine': return coin.creator === wallet?.address;
+            default: return true;
+        }
     }).sort((a, b) => sort === 'name' ? identity(a).name.localeCompare(identity(b).name) : Number(raised(b) - raised(a)));
+    const empty = !ready ? 'Loading coins…' : filter === 'mine' && wallet && !needle ? 'This wallet has not launched any coins yet.'
+        : filter === 'watched' && !watchlist.length ? 'Open a coin and save it to your watchlist.'
+        : coins.length ? 'No coins match these filters.' : 'Launched coins will appear here.';
 
     return <div className="coin-board">
         <section className="board-intro">
@@ -72,7 +81,7 @@ export function Board({ coins, open, create, ready, controls, onControls }) {
         <section className="board-list" aria-labelledby="board-title">
             <div className="board-controls">
                 <h2 id="board-title">Coin board</h2>
-                <div className="filters" aria-label="Filter by market stage">{[['all','All coins'],['curve','On curve'],['pool','Raydium']].map(([value, name]) =>
+                <div className="filters" aria-label="Filter coins">{[['all','All coins'],['curve','On curve'],['pool','Raydium'],['watched','Watchlist'],['mine','My launches']].map(([value, name]) =>
                     <button key={value} type="button" className={filter === value ? 'on' : ''} aria-pressed={filter === value} onClick={() => onControls({ ...controls, filter: value })}>{name}</button>)}</div>
                 <label className="board-sort">Sort by <select aria-label="Sort coins" value={sort} onChange={event => onControls({ ...controls, sort: event.target.value })}><option value="raised">Most raised</option><option value="name">Name A–Z</option></select></label>
             </div>
@@ -88,7 +97,10 @@ export function Board({ coins, open, create, ready, controls, onControls }) {
                     </div>
                     <div className="coin-card-data"><span className={`stage ${coin.pool ? 'graduated' : ''}`}><i/>{stage(coin)}</span><CoinProgress coin={coin}/></div>
                 </CoinLink>)}
-            </div> : <p className="table-empty" role="status">{!ready ? 'Loading coins…' : coins.length ? 'No coins match these filters.' : 'Launched coins will appear here.'}</p>}
+            </div> : filter === 'mine' && !wallet
+                ? <div className="dex-empty"><p>Open your wallet to see the coins you launched.</p>
+                    <button className="secondary" type="button" disabled={!walletReady} onClick={openWallet}>Open Falcon wallet <ArrowUpRight size={14}/></button></div>
+                : <p className="table-empty" role="status">{empty}</p>}
         </section>
     </div>;
 }

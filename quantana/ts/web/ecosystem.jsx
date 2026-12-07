@@ -50,8 +50,9 @@ function AppHeading({ children, description }) {
     return <header className="ecosystem-page-heading"><h1>{children}</h1><p>{description}</p></header>;
 }
 
-export function WalletPage({ wallet, balanceReady, balance, wrapped, links, follow, openWallet, send, unwrap }) {
+export function WalletPage({ wallet, balanceReady, balance, empty, wrapped, faucet, links, follow, openWallet, send, unwrap }) {
     const [copiedAddress, setCopiedAddress] = useState(null);
+    const needsFunds = wallet && balanceReady && empty && faucet;
     return <section className="ecosystem-page ecosystem-tool">
         <AppHeading description="Manage your Falcon‑512 account on Quantana.">Wallet</AppHeading>
         <div className="panel ecosystem-panel">
@@ -60,17 +61,19 @@ export function WalletPage({ wallet, balanceReady, balance, wrapped, links, foll
                 await navigator.clipboard.writeText(wallet.address);
                 setCopiedAddress(wallet.address);
             }}><Copy size={17}/></button>{copiedAddress === wallet.address && <span role="status">Copied</span>}</div>}
-            <div className="ecosystem-actions"><button className="primary" type="button" onClick={wallet ? send : openWallet}>
+            <div className="ecosystem-actions">
+                {needsFunds && <a className="primary" href={links.faucet} onClick={follow}>Get QUANTANA <ArrowRight size={16}/></a>}
+                <button className={needsFunds ? 'secondary' : 'primary'} type="button" onClick={wallet ? send : openWallet}>
                 {wallet ? 'Send QUANTANA' : 'Open Falcon wallet'} <ArrowRight size={16}/></button>
                 {wallet && <button className="secondary" type="button" onClick={openWallet}>Manage wallet</button>}
                 {wrapped > 0n && <button className="secondary" type="button" onClick={unwrap}>Unwrap wQUANTANA</button>}
-                <a className="secondary" href={links.faucet} onClick={follow}>Faucet</a></div>
+                {faucet && !needsFunds && <a className="secondary" href={links.faucet} onClick={follow}>Faucet</a>}</div>
             {wallet && <a className="ecosystem-link" href={`${links.explorer}/address/${wallet.address}`}>View account in Explorer <ArrowUpRight size={14}/></a>}
         </div>
     </section>;
 }
 
-export function FaucetPage({ config, wallet, openWallet, claim, explorer, drip }) {
+export function FaucetClaim({ wallet, openWallet, claim, explorer, label = 'Claim QUANTANA', disabled, primary, onClaimed }) {
     const [status, setStatus] = useState(null);
     const [working, setWorking] = useState(false);
     const ownStatus = status?.address === wallet?.address ? status : null;
@@ -82,18 +85,28 @@ export function FaucetPage({ config, wallet, openWallet, claim, explorer, drip }
         catch (error) { setStatus({ address: wallet.address, error: error.message }); }
         finally { setWorking(false); }
     }
+    return <div className="faucet-claim">
+        <button type="button" className={primary ? 'primary' : 'secondary'} disabled={disabled || working || Boolean(ownStatus?.signature)} onClick={requestFunds}>
+            {working ? 'Checking claim…' : ownStatus?.signature ? 'Claimed' : wallet ? label : 'Open Falcon wallet'} <ArrowRight size={16}/>
+        </button>
+        {ownStatus?.error && <p className="error small" role="alert">{ownStatus.error}</p>}
+        {ownStatus?.signature && <>
+            <a className="ecosystem-link" href={`${explorer}/tx/${ownStatus.signature}`}>
+                {ownStatus.alreadyClaimed ? 'View previous claim' : 'View faucet transfer'} <ArrowUpRight size={14}/></a>
+            {onClaimed}
+        </>}
+    </div>;
+}
+
+export function FaucetPage({ config, wallet, openWallet, claim, links, follow, drip, restoring }) {
     return <section className="ecosystem-page ecosystem-tool">
         <AppHeading description="Get a small amount of native QUANTANA to try the network.">Faucet</AppHeading>
         <div className="panel ecosystem-panel">
-            <dl className="ecosystem-balance"><div><dt>One claim per Falcon wallet</dt><dd>{config ? drip : '—'} <small>QUANTANA</small></dd></div></dl>
+            <dl className="ecosystem-balance"><div><dt>One claim per Falcon wallet</dt><dd>{drip ?? '—'} <small>QUANTANA</small></dd></div></dl>
             {wallet && <p className="ecosystem-address mono">{wallet.address}</p>}
-            <button type="button" className="primary" disabled={!config?.faucet || working || Boolean(ownStatus?.signature)} onClick={requestFunds}>
-                {working ? 'Checking claim…' : ownStatus?.signature ? 'Claimed' : wallet ? 'Claim QUANTANA' : 'Open Falcon wallet'} <ArrowRight size={16}/>
-            </button>
+            <FaucetClaim wallet={wallet} openWallet={openWallet} claim={claim} explorer={links.explorer}
+                primary disabled={!config?.faucet || restoring} onClaimed={<a className="ecosystem-link" href={links.launchpad} onClick={follow}>Browse Launchpad <ArrowRight size={14}/></a>}/>
             {config && !config.faucet && <p className="muted" role="status">Faucet unavailable.</p>}
-            {ownStatus?.error && <p className="error" role="alert">{ownStatus.error}</p>}
-            {ownStatus?.signature && <a className="ecosystem-link" href={`${explorer}/tx/${ownStatus.signature}`}>
-                {ownStatus.alreadyClaimed ? 'View previous claim' : 'View faucet transfer'} <ArrowUpRight size={14}/></a>}
         </div>
     </section>;
 }

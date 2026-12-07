@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleHelp, Dice1, Dice2, Dice3, Dice4, Dice5, Dice6,
+import { Activity, ArrowDownToLine, ArrowRight, ArrowUpRight, Bookmark, Check, ChevronDown, CircleHelp, Dice1, Dice2, Dice3, Dice4, Dice5, Dice6,
     Copy, ImagePlus, LockKeyhole, ShieldCheck, Wallet as WalletIcon, X } from 'lucide-react';
 import { PublicKey, SystemProgram } from '@solana/web3.js';
 import { CAP, LEGACY_MIGRATION_QUOTE, MIGRATION_RENT_BUDGET, QTA, connectLaunchpad, reserveAt } from '../launchpad-client.mjs';
@@ -8,7 +8,7 @@ import { authorize, faucetScope, labelScope } from './proofs.mjs';
 import { Board, identity, stage, TokenMark } from './board.jsx';
 import { Bridge } from './bridge.jsx';
 import { NetworkLanding } from './landing.jsx';
-import { DexPage, FaucetPage, WalletPage } from './ecosystem.jsx';
+import { DexPage, FaucetClaim, FaucetPage, WalletPage } from './ecosystem.jsx';
 import quantanaLogo from './quantana-logo.webp';
 import { LAUNCHPAD_HOST, readRoute, siteLinks } from './site-routes.mjs';
 import { DESCRIPTION_LIMIT } from './coin-media.mjs';
@@ -42,6 +42,7 @@ const routeFromUrl = () => readRoute(location);
 const key = value => new PublicKey(value);
 const launchSlot = genesis => `quantana:launch:v1:${genesis}`;
 const reviewSlot = genesis => `quantana:review:v1:${genesis}`;
+const watchlistSlot = genesis => `quantana:watchlist:v1:${genesis}`;
 function savedState(storage, slot) {
     try { return JSON.parse(storage.getItem(slot)); }
     catch { return null; }
@@ -349,7 +350,7 @@ function AccountDialog({ wallet, config, balances, balanceLoading, onWallet, clo
     </Modal>;
 }
 
-function LaunchCoinForm({ board, back, submit, busy, ready, pending, warning }) {
+function LaunchCoinForm({ board, back, submit, busy, ready, pending, warning, funding, needsFunds, walletAction }) {
     const [image, setImage] = useState(pending?.data.image ?? null);
     const [preparing, setPreparing] = useState(false);
     const [error, setError] = useState('');
@@ -403,7 +404,9 @@ function LaunchCoinForm({ board, back, submit, busy, ready, pending, warning }) 
                 <><div className="launch-cost"><span>Launchpad fee</span><strong>1 QUANTANA</strong></div>
                 <p className="muted small">Network fees and account rent also apply.</p></>}
             {(warning || error) && <p className="error" role="alert">{warning || error}</p>}
-            <button type="submit" className="primary" disabled={!ready || busy || preparing || Boolean(error)}>{busy ? 'Submitting…' : pending?.signature ? 'Publish coin details' : pending ? 'Resume coin launch' : 'Create coin'} <ArrowRight size={17}/></button>
+            {needsFunds && <p className="muted small">Add QUANTANA to cover the launch fee, rent, and network fees.</p>}
+            {funding}
+            <button type="submit" className="primary" disabled={!ready || busy || preparing || needsFunds || Boolean(error)}>{busy ? 'Submitting…' : walletAction ?? (pending?.signature ? 'Publish coin details' : pending ? 'Resume coin launch' : 'Create coin')} <ArrowRight size={17}/></button>
         </form>
     </section>;
 }
@@ -452,6 +455,7 @@ function App() {
     const [walletNext, setWalletNext] = useState(null);
     const [sendDraft, setSendDraft] = useState({ recipient: '', amount: '' });
     const [boardControls, setBoardControls] = useState({ search: '', filter: 'all', sort: 'raised' });
+    const [watchlist, setWatchlist] = useState([]);
     const [pendingLaunch, setPendingLaunch] = useState(null);
     const [pendingReview, setPendingReview] = useState(null);
     const [review, setReview] = useState(null);
@@ -483,7 +487,8 @@ function App() {
         : fee + (side === 'buy' ? quote.limit : 0n) : 0n;
     const holdingError = wallet && balanceReady && side === 'sell' && quote?.amount > balances.tokens
         ? `Your wallet holds only ${exact(balances.tokens, TOK)} ${label.symbol}.` : '';
-    const tradeError = holdingError || quote?.error || (wallet && balanceReady && nativeRequired > 0n && balances.native <= nativeRequired &&
+    const needsTradeFunds = wallet && balanceReady && nativeRequired > 0n && balances.native <= nativeRequired;
+    const tradeError = holdingError || quote?.error || (needsTradeFunds &&
         `You need more than ${exact(nativeRequired)} QUANTANA to cover this trade and its network fees.`);
     const display = `${label.symbol} / QUANTANA`;
     const receiveUnit = side === 'buy' ? label.symbol : market?.pool ? 'wQUANTANA' : 'QUANTANA';
@@ -544,6 +549,8 @@ function App() {
                 const settings = await api('/api/config');
                 const client = await connectLaunchpad(settings, `${location.origin}/rpc`);
                 if (!cancelled) {
+                    const savedWatchlist = savedState(localStorage, watchlistSlot(settings.genesis));
+                    if (Array.isArray(savedWatchlist)) setWatchlist(savedWatchlist);
                     setPendingLaunch(savedState(localStorage, launchSlot(settings.genesis)));
                     const saved = savedState(sessionStorage, reviewSlot(settings.genesis));
                     try {
@@ -617,6 +624,13 @@ function App() {
         navigate(`/?market=${row.curve}`);
     }
 
+    function toggleWatch(mint) {
+        const next = watchlist.includes(mint) ? watchlist.filter(item => item !== mint) : [...watchlist, mint];
+        setWatchlist(next);
+        try { localStorage.setItem(watchlistSlot(config.genesis), JSON.stringify(next)); }
+        catch { /* The watchlist still works for this page session. */ }
+    }
+
     function follow(event) {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         const target = new URL(event.currentTarget.href);
@@ -679,7 +693,7 @@ function App() {
     function startReview(event) {
         event.preventDefault();
         if (pendingReview) { showPending(); return; }
-        if (!requireWallet() || !quote || tradeError || !market || !balanceReady) return;
+        if (!requireWallet('trade') || !quote || tradeError || !market || !balanceReady) return;
         const { amount, limit } = quote;
         const user = key(wallet.address);
         const curve = key(market.curve);
@@ -722,7 +736,7 @@ function App() {
 
     async function createMarket(event, image) {
         event.preventDefault();
-        if (!app || busy || !requireWallet()) return;
+        if (!app || busy || !requireWallet('launch')) return;
         const values = new FormData(event.currentTarget);
         const name = String(values.get('name')).trim();
         const symbol = String(values.get('symbol')).trim().toUpperCase();
@@ -786,6 +800,11 @@ function App() {
         } catch (err) { setWarning(prettyError(err)); }
     }
 
+    const drip = config ? format(BigInt(config.drip)) : null;
+    const needsLaunchFunds = Boolean(wallet && balanceReady && !pendingLaunch && balances.native <= fee);
+    const funding = config?.faucet && wallet && balanceReady && <FaucetClaim key={wallet.address} wallet={wallet}
+        claim={claimFaucet} explorer={links.explorer} label={`Get ${drip} QUANTANA`} disabled={busy}/>;
+
     return <>
         <header className={`topbar${route.home ? ' topbar-home' : ''}`}><div className="topbar-inner">
             <a className="brand" href={links.home} onClick={follow} aria-label="Quantana home">
@@ -807,22 +826,28 @@ function App() {
             <div className="top-actions"><button type="button" className="wallet-button" disabled={!config || restoringWallet} onClick={openWallet}><WalletIcon size={15}/>{walletTitle}</button></div>
         </div></header>
         <main className={route.home ? 'network-page' : 'wrap'}>
-            {route.home && <NetworkLanding links={links} follow={follow} validatorRewards={config?.validatorRewards}/>}
+            {route.home && <NetworkLanding links={links} follow={follow} validatorRewards={config?.validatorRewards}
+                openWallet={openWallet} walletReady={Boolean(config && !restoringWallet)} wallet={wallet}/>}
             {!route.home && <>
             {connectionError && <p className="alert-bar" role="status">{connectionError}</p>}
             {pendingReview && !review && <div className="alert-bar" role="status"><span>Transaction awaiting confirmation</span>
                 <button type="button" className="text-button" onClick={showPending}>Check pending transaction</button></div>}
             {warning && !modal && !route.create && <div className="alert-bar" role="alert">{warning}<button className="icon-btn" aria-label="Dismiss message" onClick={() => setWarning('')}><X size={16}/></button></div>}
-            {route.wallet ? <WalletPage wallet={wallet} balanceReady={balanceReady} balance={format(balances.native)} wrapped={balances.wrapped}
+            {route.wallet ? <WalletPage wallet={wallet} balanceReady={balanceReady} balance={format(balances.native)} empty={balances.native === 0n}
+                wrapped={balances.wrapped} faucet={config?.faucet}
                 links={links} follow={follow} openWallet={openWallet} send={openSend} unwrap={openUnwrap}/>
-                : route.faucet ? <FaucetPage config={config} wallet={wallet} openWallet={openWallet} claim={claimFaucet}
-                    explorer={links.explorer} drip={config ? format(BigInt(config.drip)) : null}/>
+                : route.faucet ? <FaucetPage config={config} wallet={wallet} openWallet={() => requireWallet('faucet')} claim={claimFaucet}
+                    links={links} follow={follow} drip={drip} restoring={restoringWallet}/>
                 : route.bridge ? config ? <Bridge app={app} api={api} atoms={atoms} balance={balances.native} genesis={config.genesis} wallet={wallet}
                 openWallet={() => requireWallet()} refreshWallet={refreshWalletData} prettyError={prettyError}/>
                 : <div className="empty"><h1>Bridge</h1><p>Connecting to Quantana…</p></div>
-                : route.create ? <LaunchCoinForm key={pendingLaunch?.address ?? 'new'} board={localBoard} back={follow} busy={busy} ready={Boolean(app)} pending={pendingLaunch} warning={warning} submit={createMarket}/>
+                : route.create ? <LaunchCoinForm key={pendingLaunch?.address ?? 'new'} board={localBoard} back={follow} busy={busy}
+                    ready={Boolean(app && !restoringWallet)} pending={pendingLaunch} warning={warning} submit={createMarket}
+                    walletAction={!wallet ? walletTitle : null}
+                    needsFunds={needsLaunchFunds} funding={needsLaunchFunds && funding}/>
                 : !active && route.dex ? <DexPage markets={markets} ready={ready} links={links} follow={follow}/>
-                : !active ? <Board coins={markets} open={setMarket} ready={ready} create={follow} controls={boardControls} onControls={setBoardControls}/>
+                : !active ? <Board coins={markets} open={setMarket} ready={ready} create={follow} controls={boardControls} onControls={setBoardControls}
+                    watchlist={watchlist} wallet={wallet} walletReady={Boolean(config && !restoringWallet)} openWallet={() => requireWallet('launches')}/>
                 : <>
             <div className="coin-breadcrumb"><a className="bracket" href={route.dex ? links.dex : localBoard} onClick={follow}>{route.dex ? 'All pools' : 'Go back'}</a>{market && <span>{display}</span>}</div>
             {market ? <div className="desk">
@@ -830,7 +855,9 @@ function App() {
                     <div className="market-head">
                         <div className="market-identity"><TokenMark market={market} size="large"/><div><h1>{label.name} <span>({label.symbol})</span></h1>
                             <span className="market-address mono" title={market.mint}><a aria-label="Open mint in Explorer" href={`${links.explorer}/address/${market.mint}`}>{short(market.mint)} <ArrowUpRight size={11}/></a>
-                            <button className="icon-btn" type="button" aria-label="Copy mint address" onClick={() => navigator.clipboard.writeText(market.mint)}><Copy size={13}/></button></span></div></div>
+                            <button className="icon-btn" type="button" aria-label="Copy mint address" onClick={() => navigator.clipboard.writeText(market.mint)}><Copy size={13}/></button>
+                            <button className="icon-btn watch-coin" type="button" aria-label="Save to watchlist" aria-pressed={watchlist.includes(market.mint)}
+                                title={watchlist.includes(market.mint) ? 'Remove from watchlist' : 'Save to watchlist'} onClick={() => toggleWatch(market.mint)}><Bookmark size={15}/></button></span></div></div>
                         <span className={`stage ${market.pool ? 'graduated' : ''}`}><i/>{stage(market)}</span>
                     </div>
                     <div className="chart-caption"><div className="chart-options" aria-label="Chart view">
@@ -870,11 +897,12 @@ function App() {
                             {validQuote && !tradeError && <p className="muted small">Network fee and any account rent are separate.</p>}
                         </>}
                         {migrationError && <div className="error small" role="status">{migrationError}</div>}
+                        {(needsTradeFunds || migrationError || balances.native === 0n) && funding}
                         {curveComplete ? <button className="primary order-submit" type="button" disabled={busy || Boolean(wallet && (!balanceReady || migrationError))} onClick={() => {
                             if (pendingReview) { showPending(); return; }
-                            if (requireWallet()) setReview({ title: 'Graduate to Raydium', rows: [['Market', display], ['Starting liquidity', `500 tokens + ${format(migrationReserve)} QUANTANA`],
+                            if (requireWallet('trade')) setReview({ title: 'Graduate to Raydium', rows: [['Market', display], ['Starting liquidity', `500 tokens + ${format(migrationReserve)} QUANTANA`],
                                 ['Launchpad fee', '1 QUANTANA'], ['Account rent budget', `${exact(MIGRATION_RENT_BUDGET)} QUANTANA`]], instructions: app.migrateIxs(key(wallet.address), key(market.curve)) });
-                        }}>Migrate to Raydium <ArrowUpRight size={17}/></button> : <button className={`primary order-submit ${side === 'sell' ? 'sell' : ''}`} type={wallet ? 'submit' : 'button'} disabled={busy || Boolean(wallet && (!quote || tradeError || !balanceReady))} onClick={wallet ? undefined : () => requireWallet()}>{wallet ? 'Review trade' : walletTitle}<ArrowRight size={17}/></button>}
+                        }}>Migrate to Raydium <ArrowUpRight size={17}/></button> : <button className={`primary order-submit ${side === 'sell' ? 'sell' : ''}`} type={wallet ? 'submit' : 'button'} disabled={busy || restoringWallet || Boolean(wallet && (!quote || tradeError || !balanceReady))} onClick={wallet ? undefined : () => requireWallet('trade')}>{wallet ? 'Review trade' : walletTitle}<ArrowRight size={17}/></button>}
                     </form>
                     {wallet && balances.wrapped > 0n ? <button className="text-button unwrap" onClick={openUnwrap}>Unwrap {format(balances.wrapped)} wQUANTANA <ArrowUpRight size={14}/></button> : <div className="signer-note"><ShieldCheck size={15}/> Falcon‑512 · signed in the browser</div>}
                 </section>
@@ -898,6 +926,7 @@ function App() {
                 setWallet(next);
                 if (!next) setReview(null);
                 if (next && !created && walletNext === 'send') { setModal('send'); setWalletNext(null); }
+                if (next && walletNext && walletNext !== 'send') { setModal(null); setWalletNext(null); }
             }} close={() => { setModal(null); setWalletNext(null); }} claim={claimFaucet}
             continueToSend={walletNext === 'send' ? () => { setWalletNext(null); setModal('send'); } : null}/>}
         {modal === 'send' && <Modal title="Send QUANTANA" close={() => { setModal(null); setWarning(''); }}>

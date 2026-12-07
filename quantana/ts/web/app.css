@@ -60,6 +60,8 @@ nav > [aria-current=page] { color: var(--signal); }
 .market-identity h1 span { color: var(--muted); margin-left: 4px; font-family: var(--mono); font-size: 11px; font-weight: 550; letter-spacing: 0; }
 .market-address { color: var(--muted); display: inline-flex; align-items: center; font-size: 11px; line-height: 1; }
 .market-address .icon-btn { min-height: 24px; }
+.watch-coin[aria-pressed=true] { color: var(--signal); }
+.watch-coin[aria-pressed=true] svg { fill: currentColor; }
 .market-address a { display: inline-flex; gap: 4px; align-items: center; }
 .market-address a:hover { color: var(--signal); text-decoration: underline; }
 .token-mark { --chip: #977b8a; --chip-light: #ebcadc; width: 33px; height: 33px; flex: none; border: 1px solid var(--chip); position: relative; overflow: hidden; display: grid; place-items: center; border-radius: 7px; color: var(--ink); background: #302430; font: 800 10px var(--mono); }
@@ -211,6 +213,7 @@ nav > .bracket { display: inline-flex; }
 .board-search .search input { width: 100%; font-size: 12px; }
 .board-controls { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--stroke); padding-bottom: 9px; margin-bottom: 10px; }
 .board-controls > h2 { font-size: 16px; letter-spacing: -.035em; margin-right: 2px; }
+.board-controls .filters { flex-wrap: wrap; }
 .board-controls .filters button { min-height: 31px; white-space: nowrap; }
 .board-sort { display: flex; gap: 8px; align-items: center; margin-left: auto; color: var(--muted); font-size: 11px; }
 .board-sort select { font: 650 12px 'Inter Variable', sans-serif; background: var(--raised); color: var(--ink); border: 1px solid var(--stroke); border-radius: 4px; padding: 5px; }

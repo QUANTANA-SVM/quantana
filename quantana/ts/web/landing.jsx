@@ -242,7 +242,7 @@ function ProtocolFeatures() {
     </div>;
 }
 
-export function NetworkLanding({ follow, links, validatorRewards }) {
+export function NetworkLanding({ follow, links, validatorRewards, openWallet, walletReady, wallet }) {
     const { explorer } = links;
     const { snapshot, status } = useNetwork();
     const [copied, setCopied] = useState(false);
@@ -273,7 +273,8 @@ export function NetworkLanding({ follow, links, validatorRewards }) {
                     <h1 id="network-title">Post-quantum<br/>signatures.</h1>
                     <p className="hero-summary">Quantana is a Solana-compatible chain with Falcon‑512 wallets and native QUANTANA.</p>
                     <div className="hero-buttons">
-                        <a className="primary" href={explorer}>Open Explorer <ArrowUpRight size={16}/></a>
+                        {wallet ? <a className="primary" href={links.wallet} onClick={follow}>Open wallet <ArrowRight size={16}/></a>
+                            : <button className="primary" type="button" disabled={!walletReady} onClick={openWallet}>Open wallet <ArrowRight size={16}/></button>}
                         <a className="hero-link" href={links.launchpad} onClick={follow}>Launchpad <ArrowRight size={15}/></a>
                     </div>
                 </div>
