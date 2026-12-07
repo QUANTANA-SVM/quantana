@@ -6,9 +6,8 @@ import specimenImage from './landing-art/falcon-specimen.webp';
 import { Ecosystem } from './ecosystem.jsx';
 
 const integers = new Intl.NumberFormat('en-US');
-const decimals = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const timeOf = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC', hourCycle: 'h23' });
-const number = (value, formatter = integers) => value == null ? '—' : formatter.format(value);
+const number = value => value == null ? '—' : integers.format(value);
 
 function HeroSpecimen() {
     const figureRef = useRef(null);
@@ -259,8 +258,6 @@ export function NetworkLanding({ follow, links, validatorRewards, openWallet, wa
     }, [status]);
     const samples = snapshot?.samples ?? [];
     const seconds = samples.reduce((sum, record) => sum + record.seconds, 0);
-    const userTps = seconds && samples.every(record => record.userTransactions != null)
-        ? samples.reduce((sum, record) => sum + record.userTransactions, 0) / seconds : null;
     const slotCount = samples.reduce((sum, record) => sum + record.slots, 0);
     const health = snapshot ? snapshot.healthy ? 'Mainnet online' : 'RPC catching up'
         : status === 'loading' ? 'Connecting to Mainnet' : 'RPC unavailable';
@@ -289,7 +286,6 @@ export function NetworkLanding({ follow, links, validatorRewards, openWallet, wa
                 </div>
                 <dl className="network-metrics">
                     <Metric label="Finalized slot" value={number(snapshot?.slot)} detail={`Block height ${number(snapshot?.height)}`}/>
-                    <Metric label="User TPS" value={number(userTps, decimals)} detail={seconds ? `${seconds}s sample · excludes votes` : 'Waiting for performance samples'}/>
                     <Metric label="Current validators" value={number(snapshot?.activeValidators)} detail={`${number(snapshot?.validators)} total vote accounts`}/>
                     <Metric label="Average slot time" value={slotCount ? `${number(Math.round(seconds * 1000 / slotCount))} ms` : '—'} detail="From recent performance samples"/>
                 </dl>
