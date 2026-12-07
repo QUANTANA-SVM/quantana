@@ -12,6 +12,7 @@ import { DESCRIPTION_LIMIT, imageDigest, imageExtension, MAX_IMAGE_BYTES, validC
 import { coinLinks } from './coin-links.mjs';
 import { recentTrades } from './trade-history.mjs';
 import { bridgeService } from './bridge-service.mjs';
+import { messageService } from './message-service.mjs';
 import { networkSnapshot } from './network.mjs';
 import { explorerCommand } from './explorer-rpc.mjs';
 import { EXPLORER_HOST, isAppPage, siteLinks } from './site-routes.mjs';
@@ -127,6 +128,7 @@ const bridge = bridgeService({
     state: process.env.QTA_CUSTODY_BRIDGE_DIR ?? join(root, 'quantana-state/custody-bridge'),
     pendingCapacityAtoms: process.env.QTA_BRIDGE_PENDING_CAPACITY_ATOMS,
 });
+const messages = messageService({ path: join(state, 'messages.sqlite'), genesis, rpc: app.rpc });
 
 const methods = new Set(['getGenesisHash', 'getHealth', 'getAccountInfo', 'getMultipleAccounts', 'getBalance', 'getBlockHeight',
     'getLatestBlockhash', 'getSignatureStatuses', 'getProgramAccounts', 'sendTransaction', 'simulateTransaction']);
@@ -162,6 +164,18 @@ createServer(async (req, res) => {
         const { hostname } = new URL(requestOrigin);
         if (hostname === EXPLORER_HOST && pathname !== '/explorer-rpc') {
             throw new RequestError(404, 'Page not found.');
+        }
+        if (req.method === 'POST' && pathname === '/api/messages/key') {
+            return sendJson(res, 200, messages.register(await body(req, 5000)));
+        }
+        if (req.method === 'GET' && pathname === '/api/messages/key') {
+            return sendJson(res, 200, messages.certificate(searchParams.get('wallet')));
+        }
+        if (req.method === 'POST' && pathname === '/api/messages') {
+            return sendJson(res, 202, await messages.submit(await body(req, 6000)));
+        }
+        if (req.method === 'GET' && pathname === '/api/messages') {
+            return sendJson(res, 200, messages.list(searchParams.get('wallet'), searchParams.get('before')));
         }
         if (req.method === 'GET' && pathname === '/faucet') {
             res.writeHead(308, { location: siteLinks({ hostname }, appSubdomains).wallet });

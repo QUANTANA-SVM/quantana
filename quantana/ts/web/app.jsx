@@ -879,6 +879,7 @@ function App() {
                 <button type="button" className="text-button" onClick={showPending}>Check pending transaction</button></div>}
             {warning && !modal && !route.create && <div className="alert-bar" role="alert">{warning}<button className="icon-btn" aria-label="Dismiss message" onClick={() => setWarning('')}><X size={16}/></button></div>}
             {route.wallet ? <WalletPage wallet={wallet} balanceReady={balanceReady} balance={balances.native} wrapped={balances.wrapped}
+                rpc={app?.rpc} genesis={config?.genesis}
                 portfolio={currentPortfolio} assetLabel={assetLabel} exact={exact} ready={Boolean(config && !restoringWallet)}
                 links={links} follow={follow} openWallet={openWallet} send={openSend} sendToken={sendToken} unwrap={openUnwrap}
                 refresh={() => { setPortfolioRefresh(value => value + 1); refreshWalletData(); }}/>

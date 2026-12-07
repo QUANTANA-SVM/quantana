@@ -1,5 +1,6 @@
 import { Buffer } from 'buffer';
 import { sha256, sha512 } from '@noble/hashes/sha2.js';
+import { hkdf } from '@noble/hashes/hkdf.js';
 import { falcon512padded } from '@noble/post-quantum/falcon.js';
 import {
     type Address,
@@ -10,6 +11,7 @@ import {
     createTransactionMessage,
     getAddressDecoder,
     getBase58Decoder,
+    getCompiledTransactionMessageDecoder,
     getCompiledTransactionMessageEncoder,
     isOffCurveAddress,
     setTransactionMessageComputeUnitLimit,
@@ -117,6 +119,10 @@ export class Wallet {
         if (digest.length !== 32) throw new Error('Falcon transaction digest must be 32 bytes');
         return falcon512padded.sign(digest, this.#keys.secretKey);
     }
+
+    deriveMessagingMaterial(genesis: string): Uint8Array {
+        return hkdf(sha512, this.#keys.secretKey, Buffer.from(genesis), Buffer.from('quantana:wallet:messages:v1'), 96);
+    }
 }
 
 export async function signTransaction(params: {
@@ -197,6 +203,42 @@ export async function signTransaction(params: {
         signatures[requiredIndex(signer.address)] = signature;
     }
     return Buffer.concat([messageBytes, ...signatures]);
+}
+
+export function readSingleFalconTransaction(wire: Uint8Array) {
+    if (wire.length > MAX_WIRE_BYTES || wire[0] !== 0x81 || wire[1] !== 1) {
+        throw new Error('Expected a single-signer Falcon v1 transaction');
+    }
+    const message = Buffer.from(wire.subarray(0, -64));
+    const compiled = getCompiledTransactionMessageDecoder().decode(message);
+    if (compiled.version !== 1 || compiled.header.numSignerAccounts !== 1 ||
+        !Buffer.from(getCompiledTransactionMessageEncoder().encode(compiled)).equals(message)) {
+        throw new Error('Invalid v1 message encoding');
+    }
+    const instructions = compiled.instructionHeaders.map(({ programAccountIndex }, index) => {
+        const { instructionAccountIndices, instructionData } = compiled.instructionPayloads[index];
+        return { programAddress: compiled.staticAccounts[programAccountIndex],
+            accounts: instructionAccountIndices, data: instructionData };
+    });
+    const auth = instructions.pop();
+    const record = auth && Buffer.from(auth.data);
+    if (!auth || auth.programAddress !== AUTHORIZATION_PROGRAM ||
+        auth.accounts.length || !record || record.length !== MAGIC.length + RECORD_BYTES ||
+        !record.subarray(0, MAGIC.length).equals(MAGIC) || record[MAGIC.length] !== 0 ||
+        !message.subarray(-record.length).equals(record)) {
+        throw new Error('Invalid Falcon authorization record');
+    }
+    const sender = compiled.staticAccounts[0];
+    const publicKey = record.subarray(MAGIC.length + 1, MAGIC.length + 1 + PUBLIC_KEY_BYTES);
+    const proof = record.subarray(-PROOF_BYTES);
+    message.fill(0, message.length - PROOF_BYTES);
+    const digest = sha256.create().update(Buffer.from(SIGNING_DOMAIN)).update(message).digest();
+    const commitment = sha512.create().update(Buffer.from(COMMITMENT_DOMAIN)).update(digest)
+        .update(record.subarray(MAGIC.length)).digest();
+    if (addressFromFalconKey(publicKey) !== sender || !Buffer.from(commitment).equals(wire.subarray(-64)) ||
+        !falcon512padded.verify(proof, digest, publicKey)) throw new Error('Invalid Falcon transaction signature');
+
+    return { sender, signature: transactionId(wire), instructions };
 }
 
 export class RpcError extends Error {

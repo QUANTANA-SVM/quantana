@@ -1,10 +1,11 @@
 // The balance list and per-asset send entry adapt Sollet's BalancesList.js
 // (project-serum/spl-token-wallet, 125d59f). See SOLLET-LICENSE.
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, CircleDollarSign, Copy, History, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, CircleDollarSign, Copy, History, MessageSquare, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
 import { NATIVE_MINT_2022 } from '@solana/spl-token';
 import { TokenMark } from './board.jsx';
 import { isToken2022 } from './wallet-assets.mjs';
+import { WalletMessages } from './messages.jsx';
 import quantanaLogo from './quantana-logo.webp';
 import './wallet-page.css';
 
@@ -82,14 +83,23 @@ function ActivityList({ portfolio, explorer, address }) {
 }
 
 export function WalletPage({ wallet, balanceReady, balance, wrapped, portfolio, assetLabel, exact, ready, links, follow,
-    openWallet, send, sendToken, unwrap, refresh }) {
+    openWallet, send, sendToken, unwrap, refresh, rpc, genesis }) {
     const [receiveAddress, setReceiveAddress] = useState(null);
+    const [showMessages, setShowMessages] = useState(false);
     return <section className="wallet-dashboard" aria-labelledby="wallet-title">
         <header className="wallet-heading">
             <div><h1 id="wallet-title">Wallet</h1><p className="muted">Quantana Mainnet</p></div>
-            {wallet && <button type="button" className="secondary wallet-refresh" onClick={refresh}><RefreshCw size={15}/> Refresh</button>}
+            {wallet && <div className="ecosystem-actions">
+                <button type="button" className="secondary wallet-refresh" aria-pressed={showMessages}
+                    onClick={() => setShowMessages(current => !current)}>
+                    {showMessages ? <Wallet size={15}/> : <MessageSquare size={15}/>} {showMessages ? 'Assets' : 'Messages'}
+                </button>
+                {!showMessages && <button type="button" className="secondary wallet-refresh" onClick={refresh}><RefreshCw size={15}/> Refresh</button>}
+            </div>}
         </header>
-        <div className="wallet-overview">
+        {showMessages && wallet && rpc && genesis ? <WalletMessages key={wallet.address} wallet={wallet} genesis={genesis}
+            rpc={rpc} explorer={links.explorer} refreshBalance={refresh}/>
+        : <><div className="wallet-overview">
             <div className="wallet-overview-content">
                 <p className="muted">{wallet ? 'Native balance' : 'Falcon‑512 wallet'}</p>
                 <p className="wallet-value mono">{wallet ? balanceReady ? exact(balance) : '—' : 'Your assets'}{wallet && <small>QUANTANA</small>}</p>
@@ -114,6 +124,7 @@ export function WalletPage({ wallet, balanceReady, balance, wrapped, portfolio, 
                     label={assetLabel} send={send} sendToken={sendToken} unwrap={unwrap}/>
                 <ActivityList portfolio={portfolio} explorer={links.explorer} address={wallet.address}/>
             </div>
+        </>}
         </>}
         {receiveAddress && receiveAddress === wallet?.address && <Receive address={receiveAddress} close={() => setReceiveAddress(null)}/>}
     </section>;

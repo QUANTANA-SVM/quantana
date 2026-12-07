@@ -52,6 +52,14 @@ Interrupted publication can resume in the same browser with **Publish coin detai
 
 The trade form accepts a QUANTANA buy budget or a token amount to sell. The curve buy budget covers the 1 QUANTANA launchpad fee and the quote limit including slippage. Transaction fees and any account rent are separate. **Remaining** quotes the cost of the available curve inventory. The chart marks when 1,000 tokens have been sold at the reserve target stored in the account. The price chart and trades table read confirmed curve trades and Raydium swaps. They show execution prices excluding the separate launchpad charge. Recent history depends on retained ledger data.
 
+## Encrypted wallet messages
+
+Open **Wallet → Messages → Enable messages** to publish your Falcon-signed messaging key. Paste another enabled wallet's address to start a conversation. Each message supports up to 400 UTF-8 bytes and uses one Falcon v1 transaction with the normal network fee. Receiving and enabling messages do not require a transaction.
+
+The browser uses ML-KEM-768 to establish a secret for the recipient and AES-256-GCM to encrypt the text. A separate AES-256-GCM wrap lets the sender read their sent history. Both keys derive from domain-separated wallet material through HKDF-SHA-512, so a wallet restored from its original recovery code or backup can read its history on another device. The recipient key certificate binds the encryption key to the wallet address and network genesis. Clients verify the Falcon proof inside each archived transaction before displaying its text.
+
+The transaction records the ciphertext in an SPL Memo instruction. The public can see the participating addresses, timing, and ciphertext length. The web service stores signed key certificates and encrypted transactions in `messages.sqlite` under `QTA_WEB_STATE`. It broadcasts from a persistent queue, retries the same signed bytes while valid, and exposes messages to the recipient after finality. Back up this database with the web state for inbox recovery after validators prune old ledger data. The browser decrypts in memory after unlocking the wallet. A compromised wallet or browser can expose its messages, and a later wallet-key compromise can expose past messages.
+
 ## Bridge
 
 The hosted Bridge exchanges Solana Mainnet QUANTANA and native Quantana Mainnet QUANTANA at 1:1. The page reports current liquidity for each direction. The browser stores the transfer ID and can resume progress after reload.
