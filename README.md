@@ -8,14 +8,14 @@ GjbAHfxzbpCTGF2ZQPKY8mkAxAi2L89DUG8ZEobHpump
 
 Quantana verifies post-quantum user signatures in the validator. Existing SVM programs receive the original 32-byte account address and the standard `is_signer` and `is_writable` flags. The fork uses its own genesis and native asset, **QUANTANA**, with nine decimal places.
 
-[Network](https://quantana.technology/) · [Explorer](https://quantana.technology/explorer) · [Launchpad](https://quantana.technology/board) · [Bridge (Mainnet)](https://quantana.technology/bridge)
+[Network](https://quantana.technology/) · [Wallet](https://quantana.technology/wallet) · [Explorer](https://quantana.technology/explorer) · [Launchpad](https://quantana.technology/board) · [Bridge (Mainnet)](https://quantana.technology/bridge)
 
 > [!IMPORTANT]
 > Quantana is an experimental network with a live custodial Mainnet Bridge. Falcon-512 covers Quantana user transaction authorization. Consensus, validator communication, and the Solana side of the bridge use classical cryptography.
 
 ## Contents
 
-[Quick start](#quick-start) · [Architecture](#architecture) · [Transaction format](#falcon-authorization) · [Developer tools](#developer-tools) · [Applications](#applications) · [Verification](#verification-and-performance) · [Scope](#security-scope-and-limits)
+[Quick start](#quick-start) · [Architecture](#architecture) · [Transaction format](#falcon-authorization) · [Developer tools](#developer-tools) · [Applications](#applications) · [Wallet Messaging](#on-chain-wallet-messaging) · [Verification](#verification-and-performance) · [Scope](#security-scope-and-limits)
 
 ## Quick start
 
@@ -140,6 +140,18 @@ To port an existing program, build it with `cargo build-sbf` or `anchor build` a
 
 ## Applications
 
+### On-chain wallet messaging
+
+**Wallet messaging is live on Quantana Mainnet.** Open **Wallet → Messages** and paste the recipient's Quantana address. The browser automatically registers the public encryption key when a wallet is created, restored, or unlocked. Registration is free. Once their key is registered, recipients can receive messages while offline. Each message supports up to **400 UTF-8 bytes** and uses one v1 transaction with the standard network fee. [Open Quantana Wallet](https://quantana.technology/wallet)
+
+1. The sender's browser verifies the recipient's Falcon-512 key certificate, which binds the encryption key to the wallet address and network genesis.
+2. The browser uses ML-KEM-768 to establish a shared secret and AES-256-GCM to encrypt the message. A separate AES-256-GCM wrap lets the sender decrypt their sent history. Both participants can restore access to their own history with their existing wallet backup or recovery code.
+3. The sender signs a Quantana v1 transaction containing the encrypted payload in an SPL Memo instruction. The backend archives and relays the signed bytes. After finality, the recipient's browser verifies the Falcon proof and decrypts the message locally.
+
+The sender and recipient addresses, transaction timing, and ciphertext length are public. The web service maintains the key directory and encrypted inbox history, which keeps messages accessible after validators prune old ledger data. The design has no forward secrecy, so a later wallet-key compromise can expose past messages. [Web app and archive setup](quantana/WEB.md#encrypted-wallet-messages)
+
+Two browser wallets exchanged messages in both directions on Mainnet. Both transactions finalized, and the Explorer displayed the encrypted Memo payload. A third wallet could not decrypt either message during verification. The 52-byte message used a 3,486-byte transaction, and the 400-byte reply used a 3,950-byte transaction. [A → B transaction](https://quantana.technology/explorer/tx/64DZWrYZPMHkGBnKpb8v7ByxYUkSaVADdbcvraQxnRPVQPNyTgQNKd3pZAbjbePwTQLZARQ59BrA61ew7cviGkTo) · [B → A transaction](https://quantana.technology/explorer/tx/3BWmy5S66vqcRvvgapT6Ca8E8ToA1zBTWFnttPjNYETUMEAdyM7Pq22M18Ey271CNtHYdCp7BQaoNdBmJRGVYs2y)
+
 ### Launchpad and Raydium
 
 The Launchpad creates a fixed-supply SPL mint with six decimals. A new curve sells 1,000 of the 1,500 issued tokens and fills at 100,000 QUANTANA. Graduation pairs the remaining 500 tokens with the curve reserve in a local Raydium CP-Swap pool and burns the resulting LP tokens. The older 120-byte curve accounts retain their 10 QUANTANA target.
@@ -213,6 +225,7 @@ npm test --prefix quantana/ts
 | Validator infrastructure | Agave's existing consensus and classical cryptography for identities, votes, gossip, shreds, and transport. |
 | Programs and keys | Standard programs can require a valid SVM signer. Some Quantana demo programs also require the top-level Falcon marker. Classic deployment paths use Ed25519. |
 | Browser | Local key derivation and signing. Vault data uses AES-256-GCM and PBKDF2-SHA-256. A session depends on the integrity of the browser and the served JavaScript. |
+| Wallet messaging | ML-KEM-768 and AES-256-GCM protect message contents. Falcon-512 authenticates key certificates and transactions. The ledger exposes message metadata and ciphertext. |
 | Bridge | A custodial Mainnet route. The operator controls both reserves and settles finalized transfers. Quantana uses Falcon-512 and Solana uses Ed25519. |
 | Validation | One- and three-validator local setups, browser flows, and separate Docker smoke tests. Sustained WAN operation and rolling upgrades across mixed validator versions remain unverified. |
 
